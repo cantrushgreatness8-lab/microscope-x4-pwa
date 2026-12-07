@@ -76,6 +76,9 @@
       boardTag: '',
       stageTag: 'PRE-REWORK',
       ttsEnabled: false,
+      copilotModelMode: 'eco',
+      copilotTriggerMode: 'open',
+      copilotWatchSec: 0,
       customModels: [],
       autoProfileMigrated: true,
     };
@@ -245,7 +248,37 @@
     };
   }
 
-  async function callGemini({ apiKey, modelId, contents, systemInstruction, responseSchema, temperature = 0.2 }) {
+  const MODEL_PRICING = {
+    'gemini-3.5-flash-lite': { inPer1M: 0.30, outPer1M: 2.50, label: '3.5 Flash-Lite' },
+    'gemini-3.8-flash': { inPer1M: 0.75, outPer1M: 3.75, label: '3.8 Flash' },
+    'gemini-4-hydrogen': { inPer1M: 1.50, outPer1M: 7.50, label: '4 Hydrogen' },
+    'gemini-4-neon': { inPer1M: 3.00, outPer1M: 15.00, label: '4 Neon' },
+    'gemini-4-carbon': { inPer1M: 4.00, outPer1M: 20.00, label: '4 Carbon' },
+  };
+
+  function estimateUsageCostUsd(modelId, usage) {
+    const inputTokens = Number(usage?.promptTokenCount) || 0;
+    const outputTokens =
+      (Number(usage?.candidatesTokenCount) || 0) + (Number(usage?.thoughtsTokenCount) || 0);
+    const totalTokens = Number(usage?.totalTokenCount) || inputTokens + outputTokens;
+
+    const clean = String(modelId || 'gemini-3.5-flash-lite').replace(/^models\//, '').toLowerCase();
+    const matchedKey = Object.keys(MODEL_PRICING).find((k) => clean.startsWith(k));
+    const rate = matchedKey ? MODEL_PRICING[matchedKey] : { inPer1M: 1.50, outPer1M: 7.50 };
+    const costUsd = (inputTokens / 1e6) * rate.inPer1M + (outputTokens / 1e6) * rate.outPer1M;
+
+    return { inputTokens, outputTokens, totalTokens, costUsd };
+  }
+
+  async function callGeminiDetailed({
+    apiKey,
+    modelId,
+    contents,
+    systemInstruction,
+    responseSchema,
+    temperature = 0.2,
+    maxOutputTokens,
+  }) {
     if (!apiKey || !apiKey.trim()) {
       throw new Error('NO_API_KEY');
     }
@@ -257,6 +290,9 @@
     const url = `${API_BASE}/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
 
     const generationConfig = { temperature };
+    if (Number.isFinite(maxOutputTokens) && maxOutputTokens > 0) {
+      generationConfig.maxOutputTokens = maxOutputTokens;
+    }
     if (responseSchema) {
       generationConfig.responseMimeType = 'application/json';
       generationConfig.responseSchema = responseSchema;
@@ -292,7 +328,12 @@
     if (!text) {
       throw new Error('Empty response from Gemini API');
     }
-    return text;
+    return { text, usage: data?.usageMetadata || null };
+  }
+
+  async function callGemini(opts) {
+    const res = await callGeminiDetailed(opts);
+    return res.text;
   }
 
   function parseJsonSafely(text) {
@@ -675,14 +716,78 @@
     };
   }
 
+  async function askSolderCopilot({
+    apiKey,
+    modelId,
+    imageBlob,
+    question,
+    context,
+    history = [],
+    isWatchCheck = false,
+  }) {
+    const base64 = await blobToBase64(imageBlob);
+    const telemetry = buildTelemetryContext(context);
+    const brainGrounding = window.MicroScopeBrain
+      ? window.MicroScopeBrain.buildPromptGrounding(`${question} ${context.boardTag || ''}`, context.boardProfile)
+      : '';
+
+    const systemInstruction =
+      'You are a calm, concise live soldering bench copilot watching a live microscope feed while the engineer holds a soldering iron and tweezers. ' +
+      'Respond ONLY in plain spoken English (1 to 3 short sentences, under 45 words). Never use markdown, bullet lists, asterisks, or code blocks. ' +
+      'Immediately flag visible hazards: solder bridges between pins, tombstoned or shifted SMD parts, lifted pads, reversed polarity or Pin-1 alignment, or iron/hot-air risk near plastic connectors. ' +
+      'Never fabricate unreadable markings; say plainly if blurred or glared.\n\n' +
+      brainGrounding;
+
+    const taskText = isWatchCheck
+      ? `LIVE WATCH CHECK:\n${telemetry}\n\nInspect this live soldering frame. If no obvious defect or safety hazard is visible, reply with the exact single word OK. Otherwise speak one urgent alert under 25 words.`
+      : `LIVE SOLDERING QUESTION:\n${telemetry}\n\nQuestion: ${question}`;
+
+    const contents = [];
+    history.slice(-4).forEach((turn) => {
+      contents.push({
+        role: turn.role === 'model' ? 'model' : 'user',
+        parts: [{ text: turn.text }],
+      });
+    });
+
+    contents.push({
+      role: 'user',
+      parts: [
+        { text: taskText },
+        { inlineData: { mimeType: imageBlob.type || 'image/jpeg', data: base64 } },
+      ],
+    });
+
+    const cleanModel = (modelId || 'gemini-3.5-flash-lite').replace(/^models\//, '');
+    const res = await callGeminiDetailed({
+      apiKey,
+      modelId: cleanModel,
+      systemInstruction,
+      contents,
+      temperature: isWatchCheck ? 0.15 : 0.25,
+      maxOutputTokens: 220,
+    });
+
+    const cost = estimateUsageCostUsd(cleanModel, res.usage);
+    return {
+      text: res.text,
+      usage: res.usage,
+      cost,
+      modelUsed: cleanModel,
+    };
+  }
+
   window.MicroScopeAI = {
     DEFAULT_MODELS,
     BOARD_PROFILES,
+    MODEL_PRICING,
     loadConfig,
     saveConfig,
+    estimateUsageCostUsd,
     inspectFrame,
     detectRulerCalibration,
     askFrameQuestion,
+    askSolderCopilot,
     listAvailableModels,
     shareToGeminiApp,
     buildDemoInspection,

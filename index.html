@@ -181,6 +181,18 @@
           </div>
         </div>
 
+        <!-- Floating Live Solder Copilot Strip (Visible Even When Dock Collapsed) -->
+        <div id="stageCopilotBar" class="stage-copilot-bar hidden" role="status" aria-live="polite">
+          <span id="stageCopilotDot" class="copilot-dot" aria-hidden="true"></span>
+          <div class="stage-copilot-info">
+            <span id="stageCopilotStatus" class="stage-copilot-status mono">LISTENING</span>
+            <span id="stageCopilotCost" class="stage-copilot-cost mono">0 · ~$0.000</span>
+          </div>
+          <button type="button" id="stageCopilotTalkBtn" class="hud-action-btn stage-copilot-btn" title="Tap to speak now">Talk</button>
+          <button type="button" id="stageCopilotCheckBtn" class="hud-action-btn stage-copilot-btn" title="Check current live frame now">Check</button>
+          <button type="button" id="stageCopilotStopBtn" class="hud-action-btn stage-copilot-stop" title="Stop Live Copilot">Stop</button>
+        </div>
+
         <!-- Shutter Flash + Toast -->
         <div id="shutterFlash" class="shutter-flash" aria-hidden="true"></div>
         <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -267,6 +279,46 @@
                 <button type="button" id="aiQueueBtn" class="btn btn-secondary btn-sm">
                   <span>Queue Offline</span>
                 </button>
+              </div>
+
+              <!-- Live Hands-Free Solder Copilot (Ultra-Low Token Mode) -->
+              <div class="ai-copilot-box" aria-label="Hands-Free Solder Copilot">
+                <div class="section-header">
+                  <span class="section-label">SOLDER COPILOT · LIVE VOICE</span>
+                  <span id="copilotStateChip" class="copilot-chip mono">IDLE</span>
+                </div>
+                <div class="copilot-primary-row">
+                  <button type="button" id="copilotToggleBtn" class="btn btn-copilot btn-sm" aria-pressed="false">
+                    <span class="copilot-dot" aria-hidden="true"></span>
+                    <span id="copilotToggleLabel">Start Live Copilot</span>
+                  </button>
+                  <button type="button" id="copilotCheckBtn" class="btn btn-secondary btn-sm" title="Inspect current live view now without freezing">
+                    <span>Check Now</span>
+                  </button>
+                </div>
+                <div class="copilot-opts-row">
+                  <div class="segmented segmented-mini" role="group" aria-label="Copilot Cost Tier">
+                    <button type="button" id="copilotEcoBtn" class="seg-btn active" data-cmodel="eco" title="Gemini 3.5 Flash-Lite (~$0.02–$0.05/hr)">Eco · Lite</button>
+                    <button type="button" id="copilotMainBtn" class="seg-btn" data-cmodel="main" title="Uses your selected AI Setup model">Main Model</button>
+                  </div>
+                  <div class="segmented segmented-mini" role="group" aria-label="Voice Trigger Mode">
+                    <button type="button" id="copilotOpenMicBtn" class="seg-btn active" data-ctrigger="open" title="Responds to any spoken question">Any Speech</button>
+                    <button type="button" id="copilotWakeBtn" class="seg-btn" data-ctrigger="wake" title="Only responds when you say Check / Hey Lab / solder terms">Wake Word</button>
+                  </div>
+                </div>
+                <div class="copilot-watch-row">
+                  <span class="copilot-watch-label mono">AUTO-WATCH</span>
+                  <div class="segmented segmented-mini" role="group" aria-label="Optional periodic watch check">
+                    <button type="button" id="copilotWatchOffBtn" class="seg-btn active" data-watch="0" title="0 tokens while silent — only checks when you speak">Off ($0 idle)</button>
+                    <button type="button" id="copilotWatch15Btn" class="seg-btn" data-watch="15" title="Auto-check every 15s if board moved">15s</button>
+                    <button type="button" id="copilotWatch30Btn" class="seg-btn" data-watch="30" title="Auto-check every 30s if board moved">30s</button>
+                  </div>
+                </div>
+                <div class="copilot-meter-row mono">
+                  <span id="copilotMeterText">0 checks · 0 tok · ~$0.000 / $0.50 cap</span>
+                  <button type="button" id="copilotResetMeterBtn" class="link-accent">Reset</button>
+                </div>
+                <div id="copilotReplyBox" class="copilot-reply-box hidden"></div>
               </div>
 
               <button type="button" id="aiShareBtn" class="btn btn-share btn-sm">

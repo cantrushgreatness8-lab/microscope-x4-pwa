@@ -10,6 +10,8 @@
 
   let recognition = null;
   let isListening = false;
+  let speaking = false;
+  let speakFallbackTimer = null;
 
   function isRecognitionSupported() {
     return Boolean(SpeechRec);
@@ -19,9 +21,17 @@
     return typeof window.speechSynthesis !== 'undefined';
   }
 
-  function startListening({ onInterim, onFinal, onError, onStateChange }) {
+  function isListeningNow() {
+    return isListening;
+  }
+
+  function isSpeaking() {
+    return speaking;
+  }
+
+  function startListening({ onInterim, onFinal, onError, onStateChange, onNoSpeech } = {}) {
     if (!SpeechRec) {
-      if (onError) onError('Voice recognition not supported in this browser');
+      if (onError) onError('Voice recognition not supported in this browser', 'unsupported');
       return false;
     }
 
@@ -59,8 +69,12 @@
     recognition.onerror = (event) => {
       isListening = false;
       if (onStateChange) onStateChange(false);
-      if (event.error !== 'aborted' && event.error !== 'no-speech' && onError) {
-        onError(`Voice error: ${event.error}`);
+      if (event.error === 'no-speech') {
+        if (onNoSpeech) onNoSpeech();
+        return;
+      }
+      if (event.error !== 'aborted' && onError) {
+        onError(`Voice error: ${event.error}`, event.error);
       }
     };
 
@@ -70,6 +84,8 @@
       const cleaned = finalTranscript.trim();
       if (cleaned && onFinal) {
         onFinal(cleaned);
+      } else if (!cleaned && onNoSpeech) {
+        onNoSpeech();
       }
     };
 
@@ -94,20 +110,99 @@
     isListening = false;
   }
 
-  function speak(text) {
-    if (!isTtsSupported() || !text) return;
+  function abortListening() {
+    if (recognition) {
+      try {
+        if (typeof recognition.abort === 'function') {
+          recognition.abort();
+        } else {
+          recognition.stop();
+        }
+      } catch {
+        // Ignore abort errors
+      }
+    }
+    isListening = false;
+    stopSpeaking();
+  }
+
+  function speak(text, opts = {}) {
+    const { onStart, onEnd } = opts;
+    const cleanText = String(text || '').trim().slice(0, 420);
+    if (!isTtsSupported() || !cleanText) {
+      speaking = false;
+      if (onEnd) onEnd();
+      return;
+    }
     try {
+      clearTimeout(speakFallbackTimer);
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(String(text).slice(0, 420));
+      const utter = new SpeechSynthesisUtterance(cleanText);
       utter.rate = 1.05;
       utter.pitch = 1.0;
+
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        speaking = false;
+        clearTimeout(speakFallbackTimer);
+        if (onEnd) onEnd();
+      };
+
+      utter.onstart = () => {
+        speaking = true;
+        if (onStart) onStart();
+      };
+      utter.onend = done;
+      utter.onerror = done;
+
+      speaking = true;
+      if (onStart) onStart();
+      const fallbackMs = Math.max(4000, Math.min(22000, cleanText.length * 95));
+      speakFallbackTimer = setTimeout(done, fallbackMs);
       window.speechSynthesis.speak(utter);
     } catch {
-      // Ignore synthesis errors
+      speaking = false;
+      clearTimeout(speakFallbackTimer);
+      if (onEnd) onEnd();
+    }
+  }
+
+  function primeTts(confirmText = '', opts = {}) {
+    const clean = String(confirmText || '').trim();
+    if (clean) {
+      speak(clean, opts);
+      return;
+    }
+    const { onEnd } = opts;
+    if (!isTtsSupported()) {
+      if (onEnd) onEnd();
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(' ');
+      utter.volume = 0;
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        speaking = false;
+        if (onEnd) onEnd();
+      };
+      utter.onend = done;
+      utter.onerror = done;
+      setTimeout(done, 400);
+      window.speechSynthesis.speak(utter);
+    } catch {
+      if (onEnd) onEnd();
     }
   }
 
   function stopSpeaking() {
+    clearTimeout(speakFallbackTimer);
+    speaking = false;
     if (isTtsSupported()) {
       try {
         window.speechSynthesis.cancel();
@@ -120,9 +215,13 @@
   window.MicroScopeVoice = {
     isRecognitionSupported,
     isTtsSupported,
+    isListeningNow,
+    isSpeaking,
     startListening,
     stopListening,
+    abortListening,
     speak,
+    primeTts,
     stopSpeaking,
   };
 })();

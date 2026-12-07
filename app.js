@@ -88,6 +88,27 @@
     aiQaHistory: [],
     aiFrameBlob: null,
     inspections: [],
+    copilot: {
+      active: false,
+      phase: 'idle',
+      busy: false,
+      checks: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+      spendCapUsd: 0.50,
+      history: [],
+      watchTimer: null,
+      idleTimer: null,
+      restartTimer: null,
+      lastActivityAt: 0,
+      watchStartedAt: 0,
+      lastThumbLuma: null,
+      micBlocked: false,
+      manualTalk: false,
+      errCount: 0,
+      sessionGen: 0,
+    },
 
     // Pointer / Gesture Interaction
     pointers: new Map(),
@@ -196,6 +217,29 @@
     aiExportHtmlBtn: document.getElementById('aiExportHtmlBtn'),
     aiExportMdBtn: document.getElementById('aiExportMdBtn'),
 
+    // Hands-Free Solder Copilot + Stage Floating Bar
+    stageCopilotBar: document.getElementById('stageCopilotBar'),
+    stageCopilotDot: document.getElementById('stageCopilotDot'),
+    stageCopilotStatus: document.getElementById('stageCopilotStatus'),
+    stageCopilotCost: document.getElementById('stageCopilotCost'),
+    stageCopilotTalkBtn: document.getElementById('stageCopilotTalkBtn'),
+    stageCopilotCheckBtn: document.getElementById('stageCopilotCheckBtn'),
+    stageCopilotStopBtn: document.getElementById('stageCopilotStopBtn'),
+    copilotStateChip: document.getElementById('copilotStateChip'),
+    copilotToggleBtn: document.getElementById('copilotToggleBtn'),
+    copilotToggleLabel: document.getElementById('copilotToggleLabel'),
+    copilotCheckBtn: document.getElementById('copilotCheckBtn'),
+    copilotEcoBtn: document.getElementById('copilotEcoBtn'),
+    copilotMainBtn: document.getElementById('copilotMainBtn'),
+    copilotOpenMicBtn: document.getElementById('copilotOpenMicBtn'),
+    copilotWakeBtn: document.getElementById('copilotWakeBtn'),
+    copilotWatchOffBtn: document.getElementById('copilotWatchOffBtn'),
+    copilotWatch15Btn: document.getElementById('copilotWatch15Btn'),
+    copilotWatch30Btn: document.getElementById('copilotWatch30Btn'),
+    copilotMeterText: document.getElementById('copilotMeterText'),
+    copilotResetMeterBtn: document.getElementById('copilotResetMeterBtn'),
+    copilotReplyBox: document.getElementById('copilotReplyBox'),
+
     // AI Settings & Log Modals
     aiSettingsModal: document.getElementById('aiSettingsModal'),
     closeAiSettingsBtn: document.getElementById('closeAiSettingsBtn'),
@@ -282,6 +326,10 @@
   const filterCtx = filterCanvas.getContext('2d', { willReadFrequently: true });
   const demoCacheCanvas = document.createElement('canvas');
   const demoCacheCtx = demoCacheCanvas.getContext('2d');
+  const copilotCapCanvas = document.createElement('canvas');
+  const copilotCapCtx = copilotCapCanvas.getContext('2d');
+  const motionCanvas = document.createElement('canvas');
+  const motionCtx = motionCanvas.getContext('2d', { willReadFrequently: true });
 
   let lumaBuffer = new Uint8Array(0);
   let demoCacheKey = '';
@@ -2903,6 +2951,657 @@
     }
   }
 
+  // =========================================================================
+  // Hands-Free Solder Copilot (Low-Cost Voice + Event-Driven Vision)
+  // =========================================================================
+  function getCopilotModelId() {
+    if (state.aiConfig && state.aiConfig.copilotModelMode === 'main') {
+      return state.aiConfig.modelId || 'gemini-4-hydrogen';
+    }
+    return 'gemini-3.5-flash-lite';
+  }
+
+  function sampleCopilotThumbLuma() {
+    const rawFrame = acquireActiveFrame() || lastProcessedFrame;
+    if (!rawFrame) return null;
+    const mw = 64;
+    const mh = 36;
+    if (motionCanvas.width !== mw || motionCanvas.height !== mh) {
+      motionCanvas.width = mw;
+      motionCanvas.height = mh;
+    }
+    motionCtx.drawImage(rawFrame, 0, 0, mw, mh);
+    const data = motionCtx.getImageData(0, 0, mw, mh).data;
+    const n = mw * mh;
+    const luma = new Uint8Array(n);
+    for (let i = 0, p = 0; i < n; i++, p += 4) {
+      luma[i] = (data[p] * 77 + data[p + 1] * 150 + data[p + 2] * 29) >> 8;
+    }
+    return luma;
+  }
+
+  function hasCopilotSceneChanged(commit = true) {
+    const luma = sampleCopilotThumbLuma();
+    if (!luma) return false;
+    const prev = state.copilot.lastThumbLuma;
+    if (!prev) {
+      if (commit) state.copilot.lastThumbLuma = luma;
+      return true;
+    }
+    let diffCount = 0;
+    for (let i = 0; i < luma.length; i++) {
+      if (Math.abs(luma[i] - prev[i]) > 18) diffCount++;
+    }
+    const changed = diffCount / luma.length >= 0.045;
+    if (changed && commit) {
+      state.copilot.lastThumbLuma = luma;
+    }
+    return changed;
+  }
+
+  async function buildCopilotJpegBlob({ checkSharpness = false } = {}) {
+    const rawFrame = acquireActiveFrame() || lastProcessedFrame;
+    if (!rawFrame) return { blob: null, sharpness: 999 };
+    const sw = Math.max(1, state.sourceWidth || 1280);
+    const sh = Math.max(1, state.sourceHeight || 720);
+    const maxEdge = 1024;
+    const scale = Math.min(1, maxEdge / Math.max(sw, sh));
+    const cw = Math.max(1, Math.round(sw * scale));
+    const ch = Math.max(1, Math.round(sh * scale));
+    if (copilotCapCanvas.width !== cw || copilotCapCanvas.height !== ch) {
+      copilotCapCanvas.width = cw;
+      copilotCapCanvas.height = ch;
+    }
+    copilotCapCtx.drawImage(rawFrame, 0, 0, cw, ch);
+
+    let sharpness = 999;
+    if (checkSharpness && window.MicroScopeBrain && typeof window.MicroScopeBrain.computeCanvasSharpness === 'function') {
+      if (sourceCanvas.width !== sw || sourceCanvas.height !== sh) {
+        sourceCanvas.width = sw;
+        sourceCanvas.height = sh;
+      }
+      sourceCtx.drawImage(rawFrame, 0, 0, sw, sh);
+      sharpness = window.MicroScopeBrain.computeCanvasSharpness(sourceCanvas);
+    }
+
+    const blob = await canvasToBlobAsync(copilotCapCanvas, 'image/jpeg', 0.82);
+    return { blob, sharpness };
+  }
+
+  function cleanSpokenText(text) {
+    return String(text || '')
+      .replace(/[*`#_>]+/g, ' ')
+      .replace(/^\s*[-•]\s+/gm, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function updateCopilotUI() {
+    const c = state.copilot;
+    const cfg = state.aiConfig || {};
+    const modelMode = cfg.copilotModelMode === 'main' ? 'main' : 'eco';
+    const triggerMode = cfg.copilotTriggerMode === 'wake' ? 'wake' : 'open';
+    const watchSec = Number(cfg.copilotWatchSec) || 0;
+    const totalTok = c.inputTokens + c.outputTokens;
+    const costStr = c.costUsd < 0.01 ? `$${c.costUsd.toFixed(4)}` : `$${c.costUsd.toFixed(3)}`;
+
+    let phase = c.active ? c.phase : (c.busy ? 'thinking' : 'idle');
+    if (c.active && c.micBlocked && !c.busy && phase !== 'speaking') {
+      phase = 'tap_only';
+    }
+
+    let chipLabel = 'OFF';
+    let barStatus = 'Off';
+    if (c.busy || phase === 'thinking') {
+      chipLabel = 'CHECKING…';
+      barStatus = 'Checking board…';
+    } else if (phase === 'speaking') {
+      chipLabel = 'SPEAKING';
+      barStatus = 'Speaking…';
+    } else if (c.active && c.micBlocked) {
+      chipLabel = 'TAP TALK';
+      barStatus = watchSec > 0 ? `Tap Talk · Watch ${watchSec}s` : 'Tap Talk or Check';
+    } else if (c.active) {
+      chipLabel = triggerMode === 'wake' ? 'WAKE MIC' : 'LISTENING';
+      const watchNote = watchSec > 0 ? ` · Watch ${watchSec}s` : '';
+      barStatus = (triggerMode === 'wake' ? 'Say "Hey Scope"…' : 'Listening…') + watchNote;
+    }
+
+    if (dom.copilotStateChip) {
+      dom.copilotStateChip.textContent = chipLabel;
+      dom.copilotStateChip.dataset.phase = phase;
+      dom.copilotStateChip.classList.remove('is-listening', 'is-thinking', 'is-speaking', 'active', 'tap-only');
+      if (c.active || c.busy) {
+        dom.copilotStateChip.classList.add('active');
+        if (phase === 'listening') dom.copilotStateChip.classList.add('is-listening');
+        if (phase === 'thinking') dom.copilotStateChip.classList.add('is-thinking');
+        if (phase === 'speaking') dom.copilotStateChip.classList.add('is-speaking');
+        if (phase === 'tap_only') dom.copilotStateChip.classList.add('tap-only');
+      }
+    }
+
+    if (dom.copilotToggleBtn) {
+      dom.copilotToggleBtn.classList.toggle('active', c.active);
+      dom.copilotToggleBtn.setAttribute('aria-pressed', String(c.active));
+    }
+    if (dom.copilotToggleLabel) {
+      dom.copilotToggleLabel.textContent = c.active ? 'Stop Copilot' : 'Start Copilot';
+    }
+    if (dom.copilotCheckBtn) {
+      dom.copilotCheckBtn.disabled = c.busy;
+    }
+
+    if (dom.copilotEcoBtn) dom.copilotEcoBtn.classList.toggle('active', modelMode === 'eco');
+    if (dom.copilotMainBtn) dom.copilotMainBtn.classList.toggle('active', modelMode === 'main');
+    if (dom.copilotOpenMicBtn) dom.copilotOpenMicBtn.classList.toggle('active', triggerMode === 'open');
+    if (dom.copilotWakeBtn) dom.copilotWakeBtn.classList.toggle('active', triggerMode === 'wake');
+    if (dom.copilotWatchOffBtn) dom.copilotWatchOffBtn.classList.toggle('active', watchSec === 0);
+    if (dom.copilotWatch15Btn) dom.copilotWatch15Btn.classList.toggle('active', watchSec === 15);
+    if (dom.copilotWatch30Btn) dom.copilotWatch30Btn.classList.toggle('active', watchSec === 30);
+
+    if (dom.copilotMeterText) {
+      dom.copilotMeterText.textContent =
+        `${c.checks} chk · ${(totalTok / 1000).toFixed(1)}k tok · ${costStr} / $${c.spendCapUsd.toFixed(2)}`;
+    }
+
+    if (dom.stageCopilotBar) {
+      dom.stageCopilotBar.classList.toggle('hidden', !c.active && !c.busy);
+      dom.stageCopilotBar.dataset.phase = phase;
+      dom.stageCopilotBar.classList.toggle('is-listening', phase === 'listening');
+      dom.stageCopilotBar.classList.toggle('is-thinking', phase === 'thinking');
+      dom.stageCopilotBar.classList.toggle('is-speaking', phase === 'speaking');
+    }
+    if (dom.stageCopilotDot) {
+      dom.stageCopilotDot.dataset.phase = phase;
+    }
+    if (dom.stageCopilotStatus) {
+      dom.stageCopilotStatus.textContent = barStatus;
+    }
+    if (dom.stageCopilotCost) {
+      dom.stageCopilotCost.textContent = `${costStr} · ${c.checks}×`;
+    }
+    if (dom.stageCopilotCheckBtn) {
+      dom.stageCopilotCheckBtn.disabled = c.busy;
+    }
+  }
+
+  function resetCopilotIdleTimer() {
+    clearTimeout(state.copilot.idleTimer);
+    state.copilot.idleTimer = null;
+    if (!state.copilot.active) return;
+    state.copilot.lastActivityAt = Date.now();
+    const watchSec = Number(state.aiConfig && state.aiConfig.copilotWatchSec) || 0;
+    const limitMs = watchSec > 0 ? 30 * 60 * 1000 : 15 * 60 * 1000;
+    state.copilot.idleTimer = setTimeout(() => {
+      if (!state.copilot.active) return;
+      const msg = watchSec > 0
+        ? 'Auto-Watch stopped at 30m limit to protect credits'
+        : 'Copilot auto-stopped after 15m idle';
+      stopCopilot(msg);
+    }, limitMs);
+  }
+
+  function scheduleCopilotListen(delayMs = 280) {
+    clearTimeout(state.copilot.restartTimer);
+    state.copilot.restartTimer = null;
+    if (!state.copilot.active || state.copilot.busy || state.copilot.micBlocked) {
+      updateCopilotUI();
+      return;
+    }
+    if (window.MicroScopeVoice && window.MicroScopeVoice.isSpeaking()) {
+      return;
+    }
+    state.copilot.restartTimer = setTimeout(() => {
+      state.copilot.restartTimer = null;
+      beginCopilotListenNow();
+    }, delayMs);
+  }
+
+  function beginCopilotListenNow() {
+    if (!state.copilot.active || state.copilot.busy) return false;
+    if (!window.MicroScopeVoice || !window.MicroScopeVoice.isRecognitionSupported()) {
+      state.copilot.micBlocked = true;
+      state.copilot.phase = 'tap_only';
+      updateCopilotUI();
+      return false;
+    }
+    if (window.MicroScopeVoice.isSpeaking()) {
+      return false;
+    }
+
+    state.copilot.phase = 'listening';
+    updateCopilotUI();
+
+    const started = window.MicroScopeVoice.startListening({
+      onInterim: (interim) => {
+        if (!state.copilot.active) return;
+        const snippet = String(interim || '').trim().slice(-28);
+        if (snippet && dom.stageCopilotStatus) {
+          dom.stageCopilotStatus.textContent = `"${snippet}"`;
+        }
+      },
+      onFinal: (finalText) => {
+        state.copilot.errCount = 0;
+        handleCopilotTranscript(finalText);
+      },
+      onNoSpeech: () => {
+        if (state.copilot.active && !state.copilot.busy && !state.copilot.micBlocked) {
+          scheduleCopilotListen(320);
+        }
+      },
+      onError: (msg, code) => {
+        if (!state.copilot.active) return;
+        if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'unsupported') {
+          state.copilot.micBlocked = true;
+          state.copilot.manualTalk = false;
+          state.copilot.phase = 'tap_only';
+          updateCopilotUI();
+          showToast('Mic auto-listen paused — tap Talk or Check');
+          return;
+        }
+        state.copilot.errCount = (state.copilot.errCount || 0) + 1;
+        if (state.copilot.errCount >= 3) {
+          state.copilot.micBlocked = true;
+          state.copilot.manualTalk = false;
+          state.copilot.phase = 'tap_only';
+          updateCopilotUI();
+          showToast(msg || 'Tap Talk or Check');
+        } else {
+          scheduleCopilotListen(850);
+        }
+      },
+      onStateChange: (listening) => {
+        if (!state.copilot.active) return;
+        if (listening) {
+          state.copilot.micBlocked = false;
+          state.copilot.phase = 'listening';
+          updateCopilotUI();
+        } else if (
+          !state.copilot.busy &&
+          !state.copilot.micBlocked &&
+          (!window.MicroScopeVoice || !window.MicroScopeVoice.isSpeaking()) &&
+          !state.copilot.restartTimer
+        ) {
+          scheduleCopilotListen(420);
+        }
+      },
+    });
+
+    if (!started) {
+      state.copilot.micBlocked = true;
+      state.copilot.phase = 'tap_only';
+      updateCopilotUI();
+    }
+    return started;
+  }
+
+  function handleCopilotTranscript(rawText) {
+    const text = String(rawText || '').trim();
+    if (!text) {
+      scheduleCopilotListen(300);
+      return;
+    }
+    resetCopilotIdleTimer();
+
+    const wasManualTalk = Boolean(state.copilot.manualTalk);
+    state.copilot.manualTalk = false;
+    const lower = text.toLowerCase().replace(/[^\w\s-]/g, ' ').replace(/\s+/g, ' ').trim();
+
+    // $0 local voice commands (zero API calls)
+    if (/\b(stop copilot|copilot stop|turn off copilot|exit copilot|sleep copilot)\b/.test(lower)) {
+      stopCopilot('Copilot stopped by voice');
+      return;
+    }
+    if (/\b(freeze|pause frame|hold frame|freeze screen)\b/.test(lower)) {
+      setFrozen(true);
+      showToast('Frozen by voice ($0)');
+      if (dom.copilotReplyBox) {
+        dom.copilotReplyBox.classList.remove('hidden');
+        dom.copilotReplyBox.textContent = 'Command ($0): Frame frozen.';
+      }
+      if (window.MicroScopeVoice) {
+        state.copilot.phase = 'speaking';
+        updateCopilotUI();
+        window.MicroScopeVoice.speak('Frozen', {
+          onEnd: () => {
+            if (state.copilot.active) {
+              state.copilot.phase = 'listening';
+              updateCopilotUI();
+              scheduleCopilotListen(260);
+            }
+          },
+        });
+      } else {
+        scheduleCopilotListen(260);
+      }
+      return;
+    }
+    if (/\b(resume|unfreeze|live feed|unpause)\b/.test(lower)) {
+      setFrozen(false);
+      showToast('Live feed resumed ($0)');
+      if (dom.copilotReplyBox) {
+        dom.copilotReplyBox.classList.remove('hidden');
+        dom.copilotReplyBox.textContent = 'Command ($0): Live feed resumed.';
+      }
+      if (window.MicroScopeVoice) {
+        state.copilot.phase = 'speaking';
+        updateCopilotUI();
+        window.MicroScopeVoice.speak('Live', {
+          onEnd: () => {
+            if (state.copilot.active) {
+              state.copilot.phase = 'listening';
+              updateCopilotUI();
+              scheduleCopilotListen(260);
+            }
+          },
+        });
+      } else {
+        scheduleCopilotListen(260);
+      }
+      return;
+    }
+    if (/\b(capture|take photo|take snapshot|save snapshot|save frame|screenshot)\b/.test(lower)) {
+      captureSnapshotPng();
+      if (dom.copilotReplyBox) {
+        dom.copilotReplyBox.classList.remove('hidden');
+        dom.copilotReplyBox.textContent = 'Command ($0): PNG snapshot saved.';
+      }
+      if (window.MicroScopeVoice) {
+        state.copilot.phase = 'speaking';
+        updateCopilotUI();
+        window.MicroScopeVoice.speak('Snapshot saved', {
+          onEnd: () => {
+            if (state.copilot.active) {
+              state.copilot.phase = 'listening';
+              updateCopilotUI();
+              scheduleCopilotListen(260);
+            }
+          },
+        });
+      } else {
+        scheduleCopilotListen(260);
+      }
+      return;
+    }
+
+    // Wake-word filter in Wake mode ($0 when ignored)
+    let questionText = text;
+    if (state.aiConfig && state.aiConfig.copilotTriggerMode === 'wake' && !wasManualTalk) {
+      const wakeRe = /\b(?:hey scope|scope|copilot|assistant)\b/i;
+      if (!wakeRe.test(text)) {
+        state.copilot.phase = 'listening';
+        updateCopilotUI();
+        scheduleCopilotListen(260);
+        return;
+      }
+      const stripped = text.replace(/^(?:.*?\b(?:hey scope|scope|copilot|assistant)\b[\s,:-]*)/i, '').trim();
+      questionText = stripped || 'Check what is under the microscope right now and answer briefly.';
+    }
+
+    runCopilotTurn({ question: questionText, isWatchCheck: false });
+  }
+
+  async function runCopilotTurn({ question, isWatchCheck = false } = {}) {
+    if (state.copilot.busy) return;
+
+    if (state.copilot.costUsd >= state.copilot.spendCapUsd) {
+      const capMsg = `Session cap (\$${state.copilot.spendCapUsd.toFixed(2)}) reached — click Reset Meter to continue.`;
+      if (dom.copilotReplyBox) {
+        dom.copilotReplyBox.classList.remove('hidden');
+        dom.copilotReplyBox.textContent = capMsg;
+      }
+      if (state.copilot.active) {
+        stopCopilot('Copilot paused at $0.50 session cap');
+      } else {
+        showToast(capMsg);
+      }
+      return;
+    }
+
+    if (!window.MicroScopeAI || !state.aiConfig || !state.aiConfig.apiKey || !state.aiConfig.apiKey.trim()) {
+      if (dom.copilotReplyBox) {
+        dom.copilotReplyBox.classList.remove('hidden');
+        dom.copilotReplyBox.textContent = 'Add your Gemini API key in AI Setup first.';
+      }
+      openAiSettingsModal();
+      if (state.copilot.active) stopCopilot('Add Gemini API key first');
+      return;
+    }
+
+    if (!navigator.onLine) {
+      showToast('Offline — Solder Copilot needs internet');
+      if (state.copilot.active) scheduleCopilotListen(1000);
+      return;
+    }
+
+    // Optional Auto-Watch gates: 30m watch cap, scene delta, and sharp focus ($0 if skipped)
+    let candThumb = null;
+    if (isWatchCheck) {
+      if (state.copilot.watchStartedAt && Date.now() - state.copilot.watchStartedAt >= 30 * 60 * 1000) {
+        stopCopilot('Auto-Watch stopped at 30m limit to protect credits');
+        return;
+      }
+      candThumb = sampleCopilotThumbLuma();
+      if (!candThumb) return;
+      if (state.copilot.lastThumbLuma) {
+        let diff = 0;
+        const prev = state.copilot.lastThumbLuma;
+        for (let i = 0; i < candThumb.length; i++) {
+          if (Math.abs(candThumb[i] - prev[i]) > 18) diff++;
+        }
+        if (diff / candThumb.length < 0.045) return;
+      }
+    }
+
+    const { blob: imageBlob, sharpness } = await buildCopilotJpegBlob({ checkSharpness: isWatchCheck });
+    if (!imageBlob) {
+      if (!isWatchCheck) showToast('No active camera frame');
+      return;
+    }
+    if (isWatchCheck && sharpness < 20) {
+      return; // Skip blurry frame during Watch -> $0
+    }
+    if (isWatchCheck && candThumb) {
+      state.copilot.lastThumbLuma = candThumb;
+    }
+
+    const turnGen = state.copilot.sessionGen;
+    clearTimeout(state.copilot.restartTimer);
+    state.copilot.restartTimer = null;
+    if (window.MicroScopeVoice) {
+      window.MicroScopeVoice.stopListening();
+    }
+
+    state.copilot.busy = true;
+    state.copilot.phase = 'thinking';
+    updateCopilotUI();
+
+    try {
+      const res = await window.MicroScopeAI.askSolderCopilot({
+        apiKey: state.aiConfig.apiKey.trim(),
+        modelId: getCopilotModelId(),
+        imageBlob,
+        question,
+        context: getAiContext(),
+        history: state.copilot.history.slice(-8),
+        isWatchCheck,
+      });
+
+      const cost = res.cost || {};
+      state.copilot.checks += 1;
+      state.copilot.inputTokens += cost.inputTokens || 0;
+      state.copilot.outputTokens += cost.outputTokens || 0;
+      state.copilot.costUsd += cost.costUsd || 0;
+      state.copilot.busy = false;
+
+      if (turnGen !== state.copilot.sessionGen) {
+        updateCopilotUI();
+        return;
+      }
+
+      const replyText = String(res.text || '').trim();
+      const watchQuietOk = isWatchCheck && /^ok[.!\s]*$/i.test(replyText);
+
+      if (!watchQuietOk && replyText) {
+        state.copilot.history.push({ role: 'user', text: question });
+        state.copilot.history.push({ role: 'model', text: replyText });
+        if (state.copilot.history.length > 8) {
+          state.copilot.history = state.copilot.history.slice(-8);
+        }
+
+        if (dom.copilotReplyBox) {
+          dom.copilotReplyBox.classList.remove('hidden');
+          const turnCostStr = (cost.costUsd || 0) < 0.01
+            ? `$${(cost.costUsd || 0).toFixed(4)}`
+            : `$${(cost.costUsd || 0).toFixed(3)}`;
+          dom.copilotReplyBox.textContent = `${replyText} (${res.modelUsed || getCopilotModelId()} · ${turnCostStr})`;
+        }
+
+        if (state.copilot.costUsd >= state.copilot.spendCapUsd) {
+          if (state.copilot.active) {
+            stopCopilot('Copilot paused at $0.50 session cap');
+          } else {
+            updateCopilotUI();
+          }
+          if (window.MicroScopeVoice) {
+            window.MicroScopeVoice.speak(`${cleanSpokenText(replyText)}. Session cap reached.`);
+          }
+          return;
+        }
+
+        if (window.MicroScopeVoice) {
+          state.copilot.phase = 'speaking';
+          updateCopilotUI();
+          const spoken = cleanSpokenText(replyText);
+          window.MicroScopeVoice.speak(spoken, {
+            onStart: () => {
+              if (state.copilot.active) {
+                state.copilot.phase = 'speaking';
+                updateCopilotUI();
+              }
+            },
+            onEnd: () => {
+              if (turnGen !== state.copilot.sessionGen) return;
+              if (state.copilot.active) {
+                state.copilot.phase = state.copilot.micBlocked ? 'tap_only' : 'listening';
+                updateCopilotUI();
+                scheduleCopilotListen(320);
+              } else {
+                updateCopilotUI();
+              }
+            },
+          });
+        } else if (state.copilot.active) {
+          state.copilot.phase = state.copilot.micBlocked ? 'tap_only' : 'listening';
+          updateCopilotUI();
+          scheduleCopilotListen(320);
+        }
+      } else {
+        // Watch saw OK — keep quiet and resume listening without interrupting solder work
+        if (state.copilot.active) {
+          state.copilot.phase = state.copilot.micBlocked ? 'tap_only' : 'listening';
+          scheduleCopilotListen(280);
+        }
+        updateCopilotUI();
+      }
+    } catch (err) {
+      state.copilot.busy = false;
+      const errMsg = err && err.message ? err.message : 'Copilot request failed';
+      if (dom.copilotReplyBox) {
+        dom.copilotReplyBox.classList.remove('hidden');
+        dom.copilotReplyBox.textContent = `Copilot error: ${errMsg}`;
+      }
+      showToast(`Copilot error: ${errMsg}`);
+      if (/\b(api key|billing|quota|depleted|401|403|429)\b/i.test(errMsg) && state.copilot.active) {
+        stopCopilot('Copilot paused — check API billing/quota');
+        return;
+      }
+      if (state.copilot.active && turnGen === state.copilot.sessionGen) {
+        state.copilot.phase = state.copilot.micBlocked ? 'tap_only' : 'listening';
+        scheduleCopilotListen(900);
+      }
+      updateCopilotUI();
+    }
+  }
+
+  function syncCopilotWatchTimer() {
+    clearInterval(state.copilot.watchTimer);
+    state.copilot.watchTimer = null;
+    if (!state.copilot.active) return;
+    const sec = Number(state.aiConfig && state.aiConfig.copilotWatchSec) || 0;
+    if (sec <= 0) return;
+    state.copilot.watchStartedAt = Date.now();
+    resetCopilotIdleTimer();
+    state.copilot.watchTimer = setInterval(() => {
+      if (!state.copilot.active || state.copilot.busy) return;
+      if (window.MicroScopeVoice && window.MicroScopeVoice.isSpeaking()) return;
+      runCopilotTurn({
+        question: 'Quick watch check: only report a clear solder bridge, cold joint, tombstoned/misaligned part, wrong polarity, or damaged pad. Otherwise reply exactly OK.',
+        isWatchCheck: true,
+      });
+    }, sec * 1000);
+  }
+
+  function startCopilot({ prime = false } = {}) {
+    if (!window.MicroScopeAI || !state.aiConfig || !state.aiConfig.apiKey || !state.aiConfig.apiKey.trim()) {
+      if (dom.copilotReplyBox) {
+        dom.copilotReplyBox.classList.remove('hidden');
+        dom.copilotReplyBox.textContent = 'Add your Gemini API key in AI Setup first.';
+      }
+      openAiSettingsModal();
+      showToast('Add your Gemini API key first');
+      return;
+    }
+
+    if (prime && window.MicroScopeVoice) {
+      window.MicroScopeVoice.primeTts('');
+    }
+
+    clearTimeout(state.copilot.restartTimer);
+    state.copilot.restartTimer = null;
+    state.copilot.active = true;
+    state.copilot.busy = false;
+    state.copilot.micBlocked = false;
+    state.copilot.errCount = 0;
+    state.copilot.lastThumbLuma = null;
+    state.copilot.watchStartedAt = (Number(state.aiConfig.copilotWatchSec) || 0) > 0 ? Date.now() : 0;
+    state.copilot.phase = 'listening';
+
+    resetCopilotIdleTimer();
+    syncCopilotWatchTimer();
+    updateCopilotUI();
+    beginCopilotListenNow();
+    showToast(`Solder Copilot ON · ${getCopilotModelId()}`);
+  }
+
+  function stopCopilot(reasonMsg = '') {
+    clearInterval(state.copilot.watchTimer);
+    state.copilot.watchTimer = null;
+    clearTimeout(state.copilot.idleTimer);
+    state.copilot.idleTimer = null;
+    clearTimeout(state.copilot.restartTimer);
+    state.copilot.restartTimer = null;
+
+    state.copilot.active = false;
+    state.copilot.busy = false;
+    state.copilot.manualTalk = false;
+    state.copilot.phase = 'idle';
+    state.copilot.sessionGen = (state.copilot.sessionGen || 0) + 1;
+
+    if (window.MicroScopeVoice) {
+      window.MicroScopeVoice.abortListening();
+    }
+    updateCopilotUI();
+
+    if (reasonMsg) {
+      showToast(reasonMsg);
+      if (dom.copilotReplyBox) {
+        dom.copilotReplyBox.classList.remove('hidden');
+        dom.copilotReplyBox.textContent = reasonMsg;
+      }
+    }
+  }
+
   async function queueCurrentFrameOffline() {
     if (!lastProcessedFrame) {
       showToast('No active frame to queue');
@@ -3479,6 +4178,90 @@
     dom.aiShareBtn.addEventListener('click', () => shareFrameToGeminiApp());
     dom.aiDemoBtn.addEventListener('click', () => runAiScan('board_qc', { forceDemo: true }));
 
+    // Hands-Free Solder Copilot
+    const setCopilotModelMode = (mode) => {
+      state.aiConfig.copilotModelMode = mode;
+      saveAiConfig();
+      updateCopilotUI();
+      showToast(mode === 'eco' ? 'Copilot: Eco · Lite (~$0.02–$0.05/hr)' : 'Copilot: Main · Hydrogen (~$0.10–$0.15/hr)');
+    };
+    const setCopilotTriggerMode = (mode) => {
+      state.aiConfig.copilotTriggerMode = mode;
+      saveAiConfig();
+      updateCopilotUI();
+      showToast(mode === 'wake' ? 'Copilot Trigger: Wake Word ("Hey Scope" / "Copilot")' : 'Copilot Trigger: Any Speech');
+    };
+    const setCopilotWatchSec = (sec) => {
+      state.aiConfig.copilotWatchSec = sec;
+      saveAiConfig();
+      syncCopilotWatchTimer();
+      updateCopilotUI();
+      showToast(sec > 0 ? `Auto-Watch every ${sec}s (only when scene changes + sharp)` : 'Auto-Watch Off ($0 idle)');
+    };
+
+    if (dom.copilotToggleBtn) {
+      dom.copilotToggleBtn.addEventListener('click', () => {
+        if (state.copilot.active) {
+          stopCopilot();
+        } else {
+          startCopilot({ prime: true });
+        }
+      });
+    }
+    const triggerManualCheck = () => {
+      if (window.MicroScopeVoice) {
+        window.MicroScopeVoice.primeTts('');
+      }
+      if (state.copilot.active) {
+        resetCopilotIdleTimer();
+      }
+      runCopilotTurn({
+        question: 'Inspect the solder joints and SMD parts under the lens right now. Flag bridges, cold joints, misalignment, tombstoning, polarity or missing pads; say clean if all good.',
+        isWatchCheck: false,
+      });
+    };
+    if (dom.copilotCheckBtn) dom.copilotCheckBtn.addEventListener('click', triggerManualCheck);
+    if (dom.stageCopilotCheckBtn) dom.stageCopilotCheckBtn.addEventListener('click', triggerManualCheck);
+
+    if (dom.stageCopilotTalkBtn) {
+      dom.stageCopilotTalkBtn.addEventListener('click', () => {
+        if (window.MicroScopeVoice) {
+          window.MicroScopeVoice.primeTts('');
+          window.MicroScopeVoice.stopSpeaking();
+        }
+        if (!state.copilot.active) {
+          state.copilot.manualTalk = true;
+          startCopilot({ prime: false });
+          return;
+        }
+        state.copilot.manualTalk = true;
+        state.copilot.micBlocked = false;
+        resetCopilotIdleTimer();
+        beginCopilotListenNow();
+      });
+    }
+    if (dom.stageCopilotStopBtn) {
+      dom.stageCopilotStopBtn.addEventListener('click', () => stopCopilot());
+    }
+    if (dom.copilotEcoBtn) dom.copilotEcoBtn.addEventListener('click', () => setCopilotModelMode('eco'));
+    if (dom.copilotMainBtn) dom.copilotMainBtn.addEventListener('click', () => setCopilotModelMode('main'));
+    if (dom.copilotOpenMicBtn) dom.copilotOpenMicBtn.addEventListener('click', () => setCopilotTriggerMode('open'));
+    if (dom.copilotWakeBtn) dom.copilotWakeBtn.addEventListener('click', () => setCopilotTriggerMode('wake'));
+    if (dom.copilotWatchOffBtn) dom.copilotWatchOffBtn.addEventListener('click', () => setCopilotWatchSec(0));
+    if (dom.copilotWatch15Btn) dom.copilotWatch15Btn.addEventListener('click', () => setCopilotWatchSec(15));
+    if (dom.copilotWatch30Btn) dom.copilotWatch30Btn.addEventListener('click', () => setCopilotWatchSec(30));
+    if (dom.copilotResetMeterBtn) {
+      dom.copilotResetMeterBtn.addEventListener('click', () => {
+        state.copilot.checks = 0;
+        state.copilot.inputTokens = 0;
+        state.copilot.outputTokens = 0;
+        state.copilot.costUsd = 0;
+        state.copilot.history = [];
+        updateCopilotUI();
+        showToast('Copilot session spend meter reset');
+      });
+    }
+
     dom.aiBoxesToggle.addEventListener('click', () => {
       state.aiConfig.showAiBoxes = !state.aiConfig.showAiBoxes;
       dom.aiBoxesToggle.classList.toggle('active', state.aiConfig.showAiBoxes);
@@ -3852,6 +4635,8 @@
       showToast(`Saved guardrail ${saved.id} to EE Brain memory`);
     });
 
+    window.addEventListener('beforeunload', () => stopCopilot());
+
     // Keyboard shortcuts for benchtop workflows
     window.addEventListener('keydown', (evt) => {
       if (evt.key === 'Escape') {
@@ -3910,6 +4695,9 @@
       boardTag: '',
       stageTag: 'PRE-REWORK',
       ttsEnabled: false,
+      copilotModelMode: 'eco',
+      copilotTriggerMode: 'open',
+      copilotWatchSec: 0,
       customModels: [],
     };
 
@@ -3942,6 +4730,7 @@
     if (window.MicroScopeVoice && !window.MicroScopeVoice.isRecognitionSupported()) {
       dom.aiMicBtn.title = 'Voice recognition unavailable in this browser';
     }
+    updateCopilotUI();
 
     setFilter(state.filter);
     const res = RESOLUTIONS[state.resolutionKey] || RESOLUTIONS['1280x720'];
