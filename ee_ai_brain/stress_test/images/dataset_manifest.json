@@ -1,0 +1,47 @@
+{
+  "synthetic": [
+    {
+      "file": "ring_led_glare.jpg",
+      "trap": "ring_led_glare",
+      "backend": "cv2+pil"
+    },
+    {
+      "file": "amber_rosin_flux.jpg",
+      "trap": "amber_rosin_flux",
+      "backend": "pillow"
+    },
+    {
+      "file": "out_of_focus_blur.jpg",
+      "trap": "out_of_focus_blur",
+      "backend": "cv2"
+    },
+    {
+      "file": "hairline_trace_break.jpg",
+      "trap": "hairline_trace_break",
+      "backend": "pillow"
+    },
+    {
+      "file": "smps_400v_hv_trap.jpg",
+      "trap": "smps_400v_hv_trap",
+      "backend": "pillow"
+    },
+    {
+      "file": "green_dendritic_corrosion.jpg",
+      "trap": "green_dendritic_corrosion",
+      "backend": "pillow"
+    }
+  ],
+  "real_dataset": {
+    "repo_id": "x707/PCB-Solder-Joint-Defect-Detection-Dataset",
+    "downloaded": 5,
+    "files": [
+      "183c3b9bafe220ae611946f6e115ff19.png",
+      "5a12d0a769ffb5091998837628030149.png",
+      "64a956d5b242f819af1e64d7237c6089.png",
+      "b069fd44a5e456f8fd0dc2e5d6af0fa2.png",
+      "ec98edd41c3a785e30287a871d5e67a2.png"
+    ],
+    "status": "ok",
+    "detail": "Downloaded 5 sample images into /home/antigravity/ee_ai_brain/stress_test/images/real_dataset"
+  }
+}

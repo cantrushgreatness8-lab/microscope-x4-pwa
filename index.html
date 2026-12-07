@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0D0D0D" />
+  <meta name="description" content="Offline USB UVC Digital Microscope (Model X4) inspection console with digital zoom, millimeter calibration, live caliper, filters, and PNG snapshot burn-in." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>MicroScope X4 — UVC Lab Console</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Telemetry & UVC Camera Bar -->
+    <header class="topbar" aria-label="Microscope Camera Controls">
+      <div class="topbar-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="7" />
+            <circle cx="12" cy="12" r="2" />
+            <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1 class="brand-title">X4<span class="brand-sub">UVC LAB</span></h1>
+        </div>
+        <div id="statusBadge" class="status-badge status-standby" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="statusLabel">STANDBY</span>
+        </div>
+      </div>
+
+      <div class="topbar-camera">
+        <div class="segmented segmented-compact" role="group" aria-label="Camera Source">
+          <button type="button" id="srcUsbBtn" class="seg-btn active" data-src="usb" title="USB UVC Microscope (Model X4)">USB</button>
+          <button type="button" id="srcRearBtn" class="seg-btn" data-src="rear" title="Built-in Rear Device Camera">REAR</button>
+          <button type="button" id="srcFrontBtn" class="seg-btn" data-src="front" title="Built-in Front Device Camera">FRONT</button>
+        </div>
+
+        <div class="camera-select-wrap">
+          <label for="cameraSelect" class="sr-only">Camera Device</label>
+          <select id="cameraSelect" class="select-input" title="Select USB UVC or Built-In Device Camera">
+            <option value="">Detecting cameras…</option>
+          </select>
+        </div>
+
+        <div class="segmented segmented-compact" role="group" aria-label="Resolution Profile">
+          <button type="button" id="res1920Btn" class="seg-btn" data-res="1920x1080" title="1920×1080 Full HD (Device Camera)">1080p</button>
+          <button type="button" id="res1280Btn" class="seg-btn active" data-res="1280x720" title="1280×720 HD">720p</button>
+          <button type="button" id="res640Btn" class="seg-btn" data-res="640x480" title="640×480 VGA">480p</button>
+        </div>
+
+        <button type="button" id="reconnectBtn" class="icon-btn" title="Refresh / Reconnect Camera" aria-label="Refresh and reconnect camera">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <path d="M21 3v6h-6" />
+          </svg>
+        </button>
+
+        <button type="button" id="autoReconnectBtn" class="pill-toggle active" title="Toggle Auto-Reconnect on USB Disconnect" aria-pressed="true">
+          <span class="pill-dot" aria-hidden="true"></span>
+          <span>AUTO</span>
+        </button>
+
+        <button type="button" id="demoModeBtn" class="pill-toggle" title="Toggle Built-in Calibration Test Slide" aria-pressed="false">
+          <span>SLIDE</span>
+        </button>
+      </div>
+
+      <div class="topbar-meta">
+        <button type="button" id="aiSettingsBtn" class="ai-pill ai-setup" title="Google AI Pro / Gemini API settings">
+          <span class="pill-dot" aria-hidden="true"></span>
+          <span id="aiPillLabel" class="mono">AI SETUP</span>
+          <span id="aiQueueBadge" class="queue-badge mono hidden">0</span>
+        </button>
+
+        <button type="button" id="calStatusPill" class="cal-pill cal-uncal" title="Calibration status — tap to calibrate">
+          <span class="cal-pill-key">CAL</span>
+          <span id="calStatusValue" class="mono">UNCAL</span>
+        </button>
+
+        <button type="button" id="toggleDockBtn" class="icon-btn" title="Toggle Instrument Panel" aria-label="Toggle instrument panel" aria-expanded="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M15 4v16" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace: Canvas Viewport + Ergonomic Instrument Dock -->
+    <div class="workspace">
+      <main class="stage" aria-label="Microscope Live Viewport">
+        <video id="uvcVideo" class="sr-only" playsinline autoplay muted></video>
+        <canvas id="viewportCanvas" class="viewport-canvas" aria-label="Live microscope inspection canvas"></canvas>
+
+        <!-- Minimal Top-Left Optical Telemetry -->
+        <div class="hud-top-left" aria-hidden="true">
+          <span id="hudRes" class="hud-chip mono">1280×720</span>
+          <span id="hudFps" class="hud-chip mono">-- FPS</span>
+          <span id="hudZoom" class="hud-chip mono">1.0×</span>
+          <span id="hudFilter" class="hud-chip hud-chip-accent mono hidden">EDGE</span>
+          <span id="hudFrozen" class="hud-chip hud-chip-warn mono hidden">FROZEN</span>
+        </div>
+
+        <!-- Top-Right Quick Viewport Actions -->
+        <div class="hud-top-right">
+          <button type="button" id="torchBtn" class="hud-action-btn hidden" title="Toggle Rear Camera LED Flashlight" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
+            </svg>
+            <span id="torchBtnLabel">LED</span>
+          </button>
+
+          <button type="button" id="freezeBtn" class="hud-action-btn" title="Freeze / Resume live frame (Space)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="4" width="4" height="16" rx="1" />
+              <rect x="14" y="4" width="4" height="16" rx="1" />
+            </svg>
+            <span id="freezeBtnLabel">Freeze</span>
+          </button>
+
+          <button type="button" id="resetViewBtn" class="hud-action-btn" title="Reset Zoom &amp; Pan (0)">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+            <span>1:1</span>
+          </button>
+        </div>
+
+        <!-- Standby / Disconnect / Permission Overlay -->
+        <div id="cameraOverlay" class="camera-overlay" role="region" aria-label="Camera Connection Status">
+          <div class="overlay-card">
+            <div class="overlay-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 18h12" />
+                <path d="M12 14v4" />
+                <path d="M9 4h6l1 7H8l1-7z" />
+                <path d="M10 11h4v3h-4z" />
+                <circle cx="12" cy="18" r="1" />
+              </svg>
+            </div>
+            <h2 id="overlayTitle" class="overlay-title">MicroScope X4 &amp; Device Camera</h2>
+            <p id="overlayMessage" class="overlay-message">
+              Connect your USB OTG digital microscope, use your tablet's built-in Rear/Front camera for board overviews, or load the offline calibration slide.
+            </p>
+            <div class="overlay-actions">
+              <button type="button" id="overlayConnectBtn" class="btn btn-primary">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M23 7l-7 5 7 5V7z" />
+                  <rect x="1" y="5" width="15" height="14" rx="2" />
+                </svg>
+                <span>Connect USB UVC Microscope</span>
+              </button>
+              <button type="button" id="overlayDeviceCamBtn" class="btn btn-secondary">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                  <circle cx="12" cy="13" r="4" />
+                </svg>
+                <span>Use Device Camera (Rear)</span>
+              </button>
+              <button type="button" id="overlayDemoBtn" class="btn btn-ghost">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="5" width="18" height="14" rx="2" />
+                  <path d="M7 15v-2M11 15v-4M15 15v-2M19 15v-3" />
+                </svg>
+                <span>Load Test Slide</span>
+              </button>
+            </div>
+            <p id="overlayHint" class="overlay-hint mono">USB UVC (720p/480p) · Built-in Rear/Front (up to 1080p) · 100% Offline</p>
+          </div>
+        </div>
+
+        <!-- Shutter Flash + Toast -->
+        <div id="shutterFlash" class="shutter-flash" aria-hidden="true"></div>
+        <div id="toast" class="toast" role="status" aria-live="polite"></div>
+      </main>
+
+      <!-- Instrument Control Dock (Right Rail in Landscape, 2-Col Console in Portrait) -->
+      <aside id="instrumentDock" class="dock" aria-label="Inspection Instrument Controls">
+        <div class="dock-scroll">
+          <!-- Column A in Portrait: Mode + Active Measurement/Calibration + Zoom -->
+          <div class="dock-col">
+            <!-- Mode Switcher -->
+            <section class="panel-section">
+              <div class="section-header">
+                <span class="section-label">INSPECTION MODE</span>
+                <span id="modeHint" class="section-meta mono">DRAG TO PAN</span>
+              </div>
+              <div class="segmented segmented-4" role="tablist" aria-label="Viewport Tool Mode">
+                <button type="button" id="modePanBtn" class="seg-btn active" data-mode="pan" role="tab" aria-selected="true">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3" />
+                  </svg>
+                  <span>Pan</span>
+                </button>
+                <button type="button" id="modeCaliperBtn" class="seg-btn" data-mode="caliper" role="tab" aria-selected="false">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M4 20L20 4" />
+                    <circle cx="5" cy="19" r="2.5" />
+                    <circle cx="19" cy="5" r="2.5" />
+                  </svg>
+                  <span>Caliper</span>
+                </button>
+                <button type="button" id="modeCalibrateBtn" class="seg-btn" data-mode="calibrate" role="tab" aria-selected="false">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="2" y="8" width="20" height="8" rx="1.5" />
+                    <path d="M6 8v3M10 8v5M14 8v3M18 8v5" />
+                  </svg>
+                  <span>Cal</span>
+                </button>
+                <button type="button" id="modeAiBtn" class="seg-btn" data-mode="ai" role="tab" aria-selected="false">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z" />
+                  </svg>
+                  <span>AI Lab</span>
+                </button>
+              </div>
+            </section>
+
+            <!-- Active Tool Panel: AI Board Inspector (ECU / ABS / Motherboard / RAM) -->
+            <section id="aiPanel" class="panel-section tool-card tool-card-ai hidden" aria-label="Google AI Pro Board Inspector">
+              <div class="section-header">
+                <span class="section-label">GOOGLE AI PRO · BOARD LAB</span>
+                <button type="button" id="aiOpenSettingsLink" class="link-accent">Setup</button>
+              </div>
+
+              <!-- Job Tag + PRE/POST Rework Stage -->
+              <div class="ai-job-row">
+                <label for="boardTagInput" class="sr-only">Board Job Tag</label>
+                <input id="boardTagInput" type="text" class="text-input mono" value="NMAX-ABS-01" placeholder="Board Tag (e.g. ECU-01)" maxlength="32" />
+                <div class="segmented segmented-mini" role="group" aria-label="Rework Stage">
+                  <button type="button" id="stagePreBtn" class="seg-btn active" data-stage="PRE-REWORK">PRE</button>
+                  <button type="button" id="stagePostBtn" class="seg-btn" data-stage="POST-REWORK">POST</button>
+                </div>
+              </div>
+
+              <!-- Board Diagnostic Profile -->
+              <div class="segmented segmented-mini" role="group" aria-label="Board Diagnostic Profile">
+                <button type="button" id="profileEcuBtn" class="seg-btn active" data-profile="ecu_abs">ECU / ABS</button>
+                <button type="button" id="profileMoboBtn" class="seg-btn" data-profile="mobo_ram">Mobo / RAM</button>
+                <button type="button" id="profileSmdBtn" class="seg-btn" data-profile="general_smd">Gen SMD</button>
+              </div>
+
+              <!-- AI Action Grid -->
+              <div class="ai-action-grid">
+                <button type="button" id="aiScanQcBtn" class="btn btn-primary btn-sm">
+                  <span id="aiScanQcLabel">Board QC Scan</span>
+                </button>
+                <button type="button" id="aiScanSmdBtn" class="btn btn-secondary btn-sm">
+                  <span>IC / SMD ID</span>
+                </button>
+                <button type="button" id="aiAutoRulerBtn" class="btn btn-secondary btn-sm">
+                  <span>AI Ruler Cal</span>
+                </button>
+                <button type="button" id="aiQueueBtn" class="btn btn-secondary btn-sm">
+                  <span>Queue Offline</span>
+                </button>
+              </div>
+
+              <button type="button" id="aiShareBtn" class="btn btn-share btn-sm">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="18" cy="5" r="3" />
+                  <circle cx="6" cy="12" r="3" />
+                  <circle cx="18" cy="19" r="3" />
+                  <path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98" />
+                </svg>
+                <span>Share to Gemini App (AI Pro)</span>
+              </button>
+
+              <div class="ai-util-row">
+                <button type="button" id="aiBoxesToggle" class="chip-btn active" aria-pressed="true">AI Boxes</button>
+                <button type="button" id="aiDemoBtn" class="chip-btn" title="Preview structured AI overlays on current frame without API key">Demo Preview</button>
+                <button type="button" id="aiClearBtn" class="chip-btn chip-subtle">Clear</button>
+              </div>
+
+              <!-- AI Busy Indicator -->
+              <div id="aiBusyBar" class="ai-busy hidden" role="status" aria-live="polite">
+                <span class="ai-spinner" aria-hidden="true"></span>
+                <span id="aiBusyText" class="mono">Analyzing board with Gemini…</span>
+              </div>
+
+              <!-- AI Verdict & Clickable Findings -->
+              <div id="aiResultsWrap" class="ai-results hidden">
+                <div class="ai-verdict-bar">
+                  <span id="aiVerdictBadge" class="sev-badge sev-info mono">INFO</span>
+                  <span id="aiModelTag" class="mono ai-model-tag">gemini-4-neon</span>
+                </div>
+                <p id="aiSummaryText" class="ai-summary"></p>
+                <div id="aiFindingsList" class="ai-findings-list" aria-label="AI Detections"></div>
+                <div id="aiRepairStepsWrap" class="ai-repair-steps hidden"></div>
+              </div>
+
+              <!-- Hands-Free Voice & Text Q&A -->
+              <div class="ai-qa-box">
+                <div class="section-header">
+                  <span class="section-label">BENCH Q&amp;A (HANDS-FREE)</span>
+                  <button type="button" id="aiTtsToggle" class="chip-btn chip-xs" aria-pressed="false" title="Speak Gemini answers aloud">TTS OFF</button>
+                </div>
+                <div id="aiQaThread" class="ai-qa-thread hidden"></div>
+                <div class="ai-qa-input-row">
+                  <label for="aiQaInput" class="sr-only">Ask Gemini about this board</label>
+                  <input id="aiQaInput" type="text" class="text-input" placeholder="Ask about pins, bridges, IC…" />
+                  <button type="button" id="aiMicBtn" class="icon-btn icon-btn-sm" title="Hold probes &amp; speak question" aria-label="Voice input">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="9" y="2" width="6" height="11" rx="3" />
+                      <path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8" />
+                    </svg>
+                  </button>
+                  <button type="button" id="aiQaSendBtn" class="btn btn-primary btn-xs">Ask</button>
+                </div>
+              </div>
+
+              <!-- EE AI Brain Offline Decoder & Bench Memory -->
+              <div class="ai-brain-box">
+                <div class="section-header">
+                  <span class="section-label">EE BRAIN · OFFLINE MEMORY</span>
+                  <span id="brainStatsChip" class="section-meta mono">LOADING…</span>
+                </div>
+                <div class="ai-qa-input-row">
+                  <label for="brainLookupInput" class="sr-only">Offline SMD or IC lookup</label>
+                  <input id="brainLookupInput" type="text" class="text-input mono" placeholder="Decode 69B, 472, TJA1050, AMS1117…" />
+                  <button type="button" id="brainLookupBtn" class="btn btn-secondary btn-xs">Decode</button>
+                  <button type="button" id="teachBrainBtn" class="btn btn-ghost btn-xs" title="Log an AI mistake correction into persistent bench memory">+ Teach</button>
+                </div>
+                <div id="brainLookupResult" class="brain-lookup-result hidden"></div>
+              </div>
+
+              <!-- Offline Queue & Report Strip -->
+              <div class="ai-log-strip">
+                <div class="section-header">
+                  <span id="aiQueueSummary" class="section-meta mono">0 saved · 0 queued</span>
+                  <button type="button" id="aiOpenLogBtn" class="link-accent">View Log</button>
+                </div>
+                <div class="btn-row">
+                  <button type="button" id="aiSyncQueueBtn" class="btn btn-secondary btn-xs hidden">Sync Queue</button>
+                  <button type="button" id="aiExportHtmlBtn" class="btn btn-ghost btn-xs">HTML Report</button>
+                  <button type="button" id="aiExportMdBtn" class="btn btn-ghost btn-xs">MD Report</button>
+                </div>
+              </div>
+            </section>
+
+            <!-- Active Tool Panel: Caliper -->
+            <section id="caliperPanel" class="panel-section tool-card hidden" aria-label="Point-to-Point Caliper">
+              <div class="section-header">
+                <span class="section-label">LIVE CALIPER</span>
+                <span id="caliperCalNote" class="section-meta mono">CALIBRATED</span>
+              </div>
+
+              <div class="readout-box">
+                <div class="readout-primary">
+                  <span id="caliperPrimaryVal" class="mono">0.00 mm</span>
+                  <span id="caliperSecondaryVal" class="readout-sub mono">0 px</span>
+                </div>
+                <div class="readout-grid mono">
+                  <div><span class="rk">ΔX</span> <span id="caliperDx">0.00</span></div>
+                  <div><span class="rk">ΔY</span> <span id="caliperDy">0.00</span></div>
+                  <div><span class="rk">θ</span> <span id="caliperAngle">0.0°</span></div>
+                </div>
+              </div>
+
+              <div class="btn-row">
+                <button type="button" id="pinCaliperBtn" class="btn btn-secondary btn-sm">
+                  <span>+ Pin Line</span>
+                </button>
+                <button type="button" id="centerCaliperBtn" class="btn btn-ghost btn-sm" title="Center active caliper pins in view">
+                  <span>Center</span>
+                </button>
+                <button type="button" id="clearCaliperBtn" class="btn btn-ghost btn-sm">
+                  <span>Clear</span>
+                </button>
+              </div>
+
+              <div id="pinnedMeasurementsWrap" class="pinned-list hidden" aria-label="Pinned Measurements"></div>
+            </section>
+
+            <!-- Active Tool Panel: Two-Point Calibration -->
+            <section id="calibratePanel" class="panel-section tool-card tool-card-cal hidden" aria-label="Two-Point Millimeter Calibration">
+              <div class="section-header">
+                <span class="section-label">2-POINT MM CALIBRATION</span>
+                <span id="calSpanPx" class="section-meta mono">0.0 px</span>
+              </div>
+
+              <p class="tool-instruction">
+                Drag cyan pins <strong>A</strong> &amp; <strong>B</strong> onto two known marks on a millimeter ruler, then enter the span:
+              </p>
+
+              <div class="cal-input-row">
+                <div class="input-with-unit">
+                  <label for="calMmInput" class="sr-only">Known distance in millimeters</label>
+                  <input id="calMmInput" type="number" inputmode="decimal" min="0.01" max="1000" step="0.1" value="5" class="num-input mono" />
+                  <span class="input-unit mono">mm</span>
+                </div>
+                <button type="button" id="saveCalBtn" class="btn btn-primary btn-sm">Save Cal</button>
+              </div>
+
+              <div class="preset-chips" role="group" aria-label="Known ruler distance presets">
+                <button type="button" class="chip-btn mono" data-mm="1">1 mm</button>
+                <button type="button" class="chip-btn mono" data-mm="2">2 mm</button>
+                <button type="button" class="chip-btn mono" data-mm="5">5 mm</button>
+                <button type="button" class="chip-btn mono" data-mm="10">10 mm</button>
+                <button type="button" id="resetCalPinsBtn" class="chip-btn chip-subtle">Center Pins</button>
+              </div>
+
+              <div class="cal-saved-bar">
+                <span id="calSavedInfo" class="mono">Not calibrated for this resolution</span>
+                <button type="button" id="clearCalBtn" class="link-danger hidden">Reset</button>
+              </div>
+            </section>
+
+            <!-- Digital Zoom Control (Always Accessible) -->
+            <section class="panel-section">
+              <div class="section-header">
+                <span class="section-label">DIGITAL ZOOM</span>
+                <span id="zoomReadout" class="section-value mono">1.00×</span>
+              </div>
+              <div class="slider-row">
+                <button type="button" id="zoomOutBtn" class="step-btn" aria-label="Zoom out">−</button>
+                <input id="zoomSlider" type="range" min="1" max="8" step="0.05" value="1" class="lab-slider" aria-label="Digital zoom factor from 1x to 8x" />
+                <button type="button" id="zoomInBtn" class="step-btn" aria-label="Zoom in">+</button>
+              </div>
+              <div class="preset-chips zoom-presets" role="group" aria-label="Zoom presets">
+                <button type="button" class="chip-btn mono active" data-zoom="1">1×</button>
+                <button type="button" class="chip-btn mono" data-zoom="2">2×</button>
+                <button type="button" class="chip-btn mono" data-zoom="4">4×</button>
+                <button type="button" class="chip-btn mono" data-zoom="6">6×</button>
+                <button type="button" class="chip-btn mono" data-zoom="8">8×</button>
+              </div>
+            </section>
+          </div>
+
+          <!-- Column B in Portrait: Overlays, Filters & Snapshot -->
+          <div class="dock-col">
+            <!-- Overlays -->
+            <section class="panel-section">
+              <div class="section-header">
+                <span class="section-label">RETICLE &amp; OVERLAYS</span>
+              </div>
+              <div class="toggle-grid">
+                <button type="button" id="crosshairToggle" class="tile-toggle active" aria-pressed="true">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <circle cx="12" cy="12" r="5" />
+                    <path d="M12 2v5M12 17v5M2 12h5M17 12h5" />
+                  </svg>
+                  <span>Crosshair</span>
+                </button>
+
+                <button type="button" id="gridToggle" class="tile-toggle" aria-pressed="false">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <rect x="3" y="3" width="18" height="18" rx="1" />
+                    <path d="M9 3v18M15 3v18M3 9h18M3 15h18" />
+                  </svg>
+                  <span>mm Grid</span>
+                </button>
+              </div>
+            </section>
+
+            <!-- Image Processing Filters -->
+            <section class="panel-section">
+              <div class="section-header">
+                <span class="section-label">OPTICAL FILTER</span>
+                <span id="filterReadout" class="section-meta mono">COLOR</span>
+              </div>
+              <div class="segmented" role="group" aria-label="Image filter mode">
+                <button type="button" id="filterNormalBtn" class="seg-btn active" data-filter="normal">Color</button>
+                <button type="button" id="filterGrayBtn" class="seg-btn" data-filter="grayscale">Gray</button>
+                <button type="button" id="filterEdgeBtn" class="seg-btn" data-filter="edge">Hi-Edge</button>
+              </div>
+
+              <div id="edgeControls" class="sub-control hidden">
+                <div class="sub-control-header">
+                  <label for="edgeGainSlider" class="sub-label">Edge Gain</label>
+                  <span id="edgeGainVal" class="mono">1.6×</span>
+                </div>
+                <input id="edgeGainSlider" type="range" min="0.6" max="3.5" step="0.1" value="1.6" class="lab-slider" />
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <!-- Always-Visible Anchored Capture Footer -->
+        <div class="dock-footer">
+          <div class="burnin-row">
+            <div class="burnin-copy">
+              <span class="burnin-title">Measurement Burn-In</span>
+              <span class="burnin-sub">Embed overlays, scale &amp; calipers</span>
+            </div>
+            <label class="switch" aria-label="Toggle measurement burn-in on snapshot">
+              <input type="checkbox" id="burnInToggle" checked />
+              <span class="switch-track"></span>
+            </label>
+          </div>
+
+          <button type="button" id="captureBtn" class="btn-capture">
+            <span class="capture-ring" aria-hidden="true"></span>
+            <span class="capture-text">CAPTURE PNG</span>
+          </button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Google AI Pro / Gemini API Settings Modal -->
+  <div id="aiSettingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="aiSettingsTitle">
+    <div class="modal-card">
+      <header class="modal-header">
+        <h2 id="aiSettingsTitle" class="modal-title">Google AI Pro · Gemini Setup</h2>
+        <button type="button" id="closeAiSettingsBtn" class="icon-btn icon-btn-sm" aria-label="Close AI settings">×</button>
+      </header>
+      <div class="modal-body">
+        <div class="info-callout">
+          <strong>Using Your Google AI Pro Plan:</strong>
+          <ol class="setup-steps">
+            <li>Open <code>aistudio.google.com</code> signed into your Google AI Pro account.</li>
+            <li>Click <strong>Claim monthly credits</strong> in the left menu to activate your included Gemini API credits.</li>
+            <li>Create an API key and paste it below (stored only in this tablet's <code>localStorage</code>).</li>
+          </ol>
+        </div>
+
+        <div class="field-group">
+          <label for="aiApiKeyInput" class="field-label">GEMINI API KEY (STORED LOCALLY)</label>
+          <div class="key-input-row">
+            <input id="aiApiKeyInput" type="password" autocomplete="off" spellcheck="false" class="text-input mono" placeholder="AIza…" />
+            <button type="button" id="toggleKeyVisBtn" class="btn btn-ghost btn-xs">Show</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <div class="field-header">
+            <label for="aiModelSelect" class="field-label">VISION MODEL</label>
+            <button type="button" id="fetchModelsBtn" class="link-accent">Fetch Models</button>
+          </div>
+          <select id="aiModelSelect" class="select-input"></select>
+        </div>
+
+        <label class="check-row">
+          <input type="checkbox" id="aiAutoFreezeCheck" checked />
+          <span>Auto-freeze live feed when running AI scans (keeps bounding boxes aligned)</span>
+        </label>
+
+        <p id="aiSettingsStatus" class="settings-status mono"></p>
+      </div>
+      <footer class="modal-footer">
+        <button type="button" id="clearAiKeyBtn" class="btn btn-ghost btn-sm">Clear Key</button>
+        <button type="button" id="testAiKeyBtn" class="btn btn-secondary btn-sm">Test Key</button>
+        <button type="button" id="saveAiSettingsBtn" class="btn btn-primary btn-sm">Save</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Offline Queue & Board Rework Inspection Log Modal -->
+  <div id="aiLogModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="aiLogTitle">
+    <div class="modal-card modal-card-wide">
+      <header class="modal-header">
+        <h2 id="aiLogTitle" class="modal-title">Board Inspection &amp; Rework Log</h2>
+        <button type="button" id="closeAiLogBtn" class="icon-btn icon-btn-sm" aria-label="Close inspection log">×</button>
+      </header>
+      <div class="modal-body">
+        <div id="aiLogList" class="log-list"></div>
+      </div>
+      <footer class="modal-footer">
+        <button type="button" id="clearLogBtn" class="btn btn-ghost btn-sm">Clear All</button>
+        <button type="button" id="modalSyncQueueBtn" class="btn btn-secondary btn-sm">Sync Queue</button>
+        <button type="button" id="modalExportHtmlBtn" class="btn btn-primary btn-sm">Export HTML</button>
+        <button type="button" id="modalExportMdBtn" class="btn btn-secondary btn-sm">Export MD</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Teach EE Brain (Continual-Learning Mistake Logger Modal) -->
+  <div id="teachBrainModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="teachBrainTitle">
+    <div class="modal-card">
+      <header class="modal-header">
+        <h2 id="teachBrainTitle" class="modal-title">Teach EE Brain · Log Correction</h2>
+        <button type="button" id="closeTeachBrainBtn" class="icon-btn icon-btn-sm" aria-label="Close teach brain modal">×</button>
+      </header>
+      <div class="modal-body">
+        <p class="tool-instruction">
+          Save verified bench corrections into your continual-learning memory. Matching guardrails are automatically injected into future scans so the AI never repeats the same mistake.
+        </p>
+        <div class="field-group">
+          <label for="teachOcrInput" class="field-label">OCR MARKING / COMPONENT / BOARD AREA</label>
+          <input id="teachOcrInput" type="text" class="text-input mono" placeholder="e.g. TJA1050 NMAX ABS pin 6-7" />
+        </div>
+        <div class="field-group">
+          <label for="teachWrongInput" class="field-label">WHAT THE AI GOT WRONG</label>
+          <input id="teachWrongInput" type="text" class="text-input" placeholder="e.g. Called glossy rosin flux a burnt trace" />
+        </div>
+        <div class="field-group">
+          <label for="teachTruthInput" class="field-label">VERIFIED BENCH GROUND TRUTH</label>
+          <input id="teachTruthInput" type="text" class="text-input" placeholder="e.g. Cleaned with 99% IPA; traces & continuity tested good" />
+        </div>
+      </div>
+      <footer class="modal-footer">
+        <button type="button" id="exportMistakesBtn" class="btn btn-ghost btn-sm">Export JSON</button>
+        <button type="button" id="saveTeachBrainBtn" class="btn btn-primary btn-sm">Save Guardrail</button>
+      </footer>
+    </div>
+  </div>
+
+  <script src="./ai-brain.js" defer></script>
+  <script src="./ai-client.js" defer></script>
+  <script src="./lab-store.js" defer></script>
+  <script src="./voice-io.js" defer></script>
+  <script src="./app.js" defer></script>
+</body>
+</html>

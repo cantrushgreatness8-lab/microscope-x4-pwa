@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.DS_Store
+external_ee_resources/kicad-skills/
+external_ee_resources/kicad-mcp-pro/
+external_ee_resources/datasheet-schema/

@@ -1,0 +1,366 @@
+{
+  "schema_version": "1.0.0",
+  "description": "Encyclopedia of 32 common ICs and power semiconductors encountered on consumer PCBs, chargers, power banks, embedded boards, PC motherboards, RAM, and automotive ECUs/ABS modules.",
+  "ics": [
+    {
+      "part": "TP4056",
+      "aliases": ["4056", "TC4056A", "TP4056E"],
+      "category": "Li-Ion Linear Battery Charger",
+      "package": "SOIC-8 (with exposed thermal pad)",
+      "voltage_rating": "VIN 4.0V-8.0V (abs max 10V); VBAT 4.2V ±1%",
+      "pinout_summary": "1:TEMP, 2:PROG (I_chg=1200/Rprog), 3:GND, 4:VCC, 5:BAT, 6:STDBY(LED), 7:CHRG(LED), 8:CE",
+      "typical_surrounding_passives": "1.2kΩ PROG resistor (1A charge), 10µF input/output MLCCs, 1kΩ status LED resistors, optional 0.4Ω input drop resistor.",
+      "known_failure_modes": "Reverse battery polarity instantly blows VCC-GND internal short; >8V input adapter burns pin 4; missing/cold exposed bottom thermal pad causes thermal throttling or blistered epoxy."
+    },
+    {
+      "part": "DW01A",
+      "aliases": ["DW01", "DW01+", "DW01-P"],
+      "category": "1S Li-Ion Battery Protection IC",
+      "package": "SOT-23-6",
+      "voltage_rating": "VDD 1.5V-10V; Overcharge ~4.28V, Overdischarge ~2.4V",
+      "pinout_summary": "1:OD (Over-Discharge FET gate), 2:CS (Current Sense), 3:OC (Over-Charge FET gate), 4:TD, 5:VCC (via 100Ω), 6:GND",
+      "typical_surrounding_passives": "100Ω series VCC resistor + 100nF filter cap, 1kΩ CS sense resistor, paired directly with FS8205A dual N-MOSFET.",
+      "known_failure_modes": "Locked in over-discharge cutoff (0V at B-/P- until brief charger wakeup); blown 100Ω VCC resistor from cell reverse connection; stuck OD/OC low preventing discharge."
+    },
+    {
+      "part": "FS8205A",
+      "aliases": ["8205A", "8205", "ML8205"],
+      "category": "Dual Common-Drain N-Channel MOSFET (BMS Switch)",
+      "package": "TSSOP-8 or SOT-23-6",
+      "voltage_rating": "VDS 20V; ID ~6A; RDS(on) ~25mΩ",
+      "pinout_summary": "TSSOP-8: 1:D12, 2:S1, 3:S1, 4:G1, 5:G2, 6:S2, 7:S2, 8:D12 (common drain tabs).",
+      "typical_surrounding_passives": "Driven directly by DW01A OD and OC outputs between cell B- and pack output P-.",
+      "known_failure_modes": "Output short-circuit welds S1-S2 permanently shorted (bypasses BMS protection) or blows open with cratered epoxy; verify gate-to-source and S1-S2 continuity."
+    },
+    {
+      "part": "AMS1117",
+      "aliases": ["1117", "LM1117", "LD1117", "AZ1117", "1117-3.3", "1117-5.0", "1117-ADJ"],
+      "category": "Low-Dropout Linear Voltage Regulator (LDO)",
+      "package": "SOT-223 or TO-252",
+      "voltage_rating": "VIN max 12V-15V; VOUT 1.25V/1.8V/2.5V/3.3V/5.0V/ADJ; IOUT max 1A",
+      "pinout_summary": "Left-to-right facing markings: 1:GND/ADJ, 2:VOUT (tied to large top tab), 3:VIN.",
+      "typical_surrounding_passives": "10µF-22µF tantalum or electrolytic output cap (ESR stability), 10µF input cap; for ADJ variant, 120Ω/240Ω feedback divider.",
+      "known_failure_modes": "VIN-to-VOUT internal short passes full 5V/12V straight into 3.3V MCU rail (killing ESP32/STM32); thermal failure from high VIN-VOUT drop; verify Pin 3-to-2 resistance and Pin 2-to-1 short."
+    },
+    {
+      "part": "LM358",
+      "aliases": ["358", "LM358N", "LM358DR", "AS358"],
+      "category": "Dual Operational Amplifier",
+      "package": "SOIC-8 or DIP-8",
+      "voltage_rating": "VCC 3V-32V single supply",
+      "pinout_summary": "1:OUT1, 2:IN1-, 3:IN1+, 4:GND, 5:IN2+, 6:IN2-, 7:OUT2, 8:VCC",
+      "typical_surrounding_passives": "Feedback/gain divider resistors, 100nF VCC decoupling cap, current-shunt sense networks.",
+      "known_failure_modes": "Output pegged to VCC or GND from overvoltage on input pins; pin 8-to-4 short on failed power supply rail."
+    },
+    {
+      "part": "XL4015",
+      "aliases": ["4015", "XL4015E1"],
+      "category": "5A 180kHz Asynchronous Buck Converter",
+      "package": "TO-263-5 (D2PAK-5)",
+      "voltage_rating": "VIN 8V-36V; VOUT 1.25V-32V; IOUT 5A",
+      "pinout_summary": "1:GND, 2:FB (1.25V ref), 3:SW, 4:VC, 5:VIN; large tab is SW or GND per datasheet—verify continuity.",
+      "typical_surrounding_passives": "47µH-68µH high-current toroid/shielded inductor, SS54/B540 Schottky catch diode, low-ESR input/output electrolytics, feedback divider/potentiometer.",
+      "known_failure_modes": "Shorted catch diode kills internal SW switch (VIN-to-SW short); noisy/dried output electrolytic causes runaway ripple."
+    },
+    {
+      "part": "MP1584",
+      "aliases": ["1584", "MP1584EN"],
+      "category": "3A High-Frequency Step-Down Buck Converter",
+      "package": "SOIC-8E (exposed pad)",
+      "voltage_rating": "VIN 4.5V-28V; VOUT 0.8V-25V; IOUT 3A",
+      "pinout_summary": "1:SW, 2:EN, 3:COMP, 4:FB (0.8V), 5:GND, 6:FREQ, 7:VIN, 8:BST",
+      "typical_surrounding_passives": "100nF BST bootstrap cap (pin 1-8), 4.7µH-22µH inductor, SS34 catch diode, COMP RC network, 100kΩ FREQ resistor.",
+      "known_failure_modes": "VIN spikes >28V blow internal high-side FET (pin 7-1 short); cracked BST cap causes weak/collapsing output under load."
+    },
+    {
+      "part": "MT3608",
+      "aliases": ["B628", "B628x", "3608"],
+      "category": "2A 1.2MHz Step-Up Boost Converter",
+      "package": "SOT-23-6",
+      "voltage_rating": "VIN 2V-24V; VOUT max 28V; IOUT 2A peak switch",
+      "pinout_summary": "1:SW, 2:GND, 3:FB (0.6V ref), 4:EN, 5:IN, 6:NC",
+      "typical_surrounding_passives": "4.7µH-22µH inductor, SS34 Schottky diode on SW-to-VOUT, 22µF input/output MLCCs, FB voltage divider.",
+      "known_failure_modes": "Open FB divider or wiper bounce on trimpot sends VOUT >28V destroying SW pin (pin 1-2 dead short); marking starts with B628xx."
+    },
+    {
+      "part": "IP5328P",
+      "aliases": ["IP5328", "IP5306", "IP5310"],
+      "category": "Bidirectional Fast-Charge Power Bank SoC (PD/QC)",
+      "package": "QFN-40 (6x6mm)",
+      "voltage_rating": "VBAT 3.0V-4.35V; VBUS 5V/9V/12V bidirectional",
+      "pinout_summary": "Single-inductor buck-boost SW/LX pins, VBUS port FET drivers, BAT sense, USB-C CC1/CC2, LED fuel gauge pins.",
+      "typical_surrounding_passives": "1.0µH-2.2µH high-current shielded inductor, multiple 22µF VBUS & VBAT MLCC banks, VBUS load-switch MOSFETs, 10kΩ NTC.",
+      "known_failure_modes": "Shorted VBUS MLCC or ESD zap on USB-C port kills internal VBUS switch; cold QFN side castellations cause intermittent PD negotiation."
+    },
+    {
+      "part": "CH340G",
+      "aliases": ["CH340", "CH340C", "CH340E", "CH340N"],
+      "category": "USB-to-UART Serial Bridge",
+      "package": "SOIC-16 (G/C) or MSOP-10 (E)",
+      "voltage_rating": "VCC 3.3V or 5V (V3 pin decoupled with 100nF when VCC=5V, tied to VCC when 3.3V)",
+      "pinout_summary": "SOIC-16: 1:GND, 2:TXD, 3:RXD, 4:V3, 5:UD+, 6:UD-, 7:XI, 8:XO, 16:VCC",
+      "typical_surrounding_passives": "12 MHz crystal + two 22pF caps (CH340G only; CH340C has internal clock), 100nF V3 & VCC caps, 1kΩ series TX/RX protection resistors.",
+      "known_failure_modes": "Missing/cracked 12 MHz crystal causes USB 'Device Descriptor Request Failed'; ESD blow on UD+/UD- (check diode drop ~0.55-0.7V to GND)."
+    },
+    {
+      "part": "CP2102",
+      "aliases": ["CP2102N", "2102"],
+      "category": "USB-to-UART Bridge with Internal LDO",
+      "package": "QFN-28 (5x5mm) or QFN-24",
+      "voltage_rating": "REGIN 4.0V-5.25V; Internal 3.3V VDD LDO (~100mA)",
+      "pinout_summary": "D+, D-, VBUS, REGIN, VDD(3.3V out), RSTb, TXD, RXD, GND thermal pad.",
+      "typical_surrounding_passives": "1µF-4.7µF caps on REGIN and VDD, optional VBUS voltage divider on CP2102N (required for 5V tolerance!).",
+      "known_failure_modes": "On CP2102N, direct 5V on VBUS without 22.1k/47.5k divider destroys chip; shorted internal 3.3V LDO pulls USB 5V down."
+    },
+    {
+      "part": "ESP32",
+      "aliases": ["ESP32-WROOM", "ESP32-S3", "ESP32-C3", "ESP32-D0WD"],
+      "category": "Wi-Fi / BLE Dual-Core Microcontroller",
+      "package": "QFN-48 / QFN-56 or Shielded Module",
+      "voltage_rating": "VDD 3.0V-3.6V (abs max 3.6V — NOT 5V tolerant)",
+      "pinout_summary": "3V3, EN (chip enable RC delay), IO0 (boot strap), TX0/RX0, GND thermal pad, external SPI flash pins.",
+      "typical_surrounding_passives": "40 MHz crystal + load caps, 10kΩ + 1µF EN reset RC network, 10µF + 100nF 3V3 decoupling.",
+      "known_failure_modes": "Killed by shorted AMS1117 passing 5V to 3V3 rail (dead short 3V3-GND); missing/weak 3V3 bulk cap causes brownout bootloops during Wi-Fi TX."
+    },
+    {
+      "part": "STM32F103",
+      "aliases": ["STM32F103C8T6", "STM32F103RBT6", "GD32F103", "APM32F103"],
+      "category": "ARM Cortex-M3 32-bit Microcontroller",
+      "package": "LQFP-48 or LQFP-64 (0.5mm pitch)",
+      "voltage_rating": "VDD 2.0V-3.6V; selected 5V-tolerant FT I/O pins",
+      "pinout_summary": "Multiple VDD/VSS pairs, VDDA/VSSA analog supply, NRST, BOOT0, SWDIO(PA13), SWCLK(PA14), OSC_IN/OUT.",
+      "typical_surrounding_passives": "8 MHz HSE crystal + 20pF caps, 32.768 kHz LSE crystal, 100nF decoupling cap per VDD pin, 10kΩ BOOT0 pulldown.",
+      "known_failure_modes": "ESD on GPIO or 5V on non-FT analog pins shorts VDD-VSS; solder bridge on 0.5mm LQFP leads; corrupted USB D+ 1.5kΩ pullup resistor (common 10kΩ clone bug)."
+    },
+    {
+      "part": "NE555",
+      "aliases": ["555", "LM555", "TLC555", "ICM7555"],
+      "category": "Precision Timer IC",
+      "package": "SOIC-8 or DIP-8",
+      "voltage_rating": "VCC 4.5V-16V (CMOS TLC555: 2V-15V)",
+      "pinout_summary": "1:GND, 2:TRIG, 3:OUT, 4:RESET, 5:CTRL, 6:THRESH, 7:DISCH, 8:VCC",
+      "typical_surrounding_passives": "Timing resistors RA/RB, timing capacitor C, 10nF CTRL bypass cap on pin 5.",
+      "known_failure_modes": "Overloaded pin 3 output (>200mA) or inductive kickback without flyback diode destroys output stage."
+    },
+    {
+      "part": "TL431",
+      "aliases": ["431", "AZ431", "KA431", "LM431"],
+      "category": "Programmable Precision Shunt Reference (2.495V)",
+      "package": "SOT-23 or TO-92",
+      "voltage_rating": "VKA max 36V; IKA 1mA-100mA; VREF 2.495V",
+      "pinout_summary": "SOT-23 typical: 1:CATHODE, 2:REF, 3:ANODE (verify variant datasheet—pinouts vary by suffix!).",
+      "typical_surrounding_passives": "Precision 1% resistor divider on REF pin, RC compensation cap between Cathode and REF, drives PC817 optocoupler LED on SMPS secondary.",
+      "known_failure_modes": "Open TL431 breaks SMPS regulation loop causing output overvoltage/hiccup; shorted Cathode-Anode holds SMPS output near 0V."
+    },
+    {
+      "part": "PC817",
+      "aliases": ["EL817", "LTV-817", "817C", "FL817"],
+      "category": "4-Pin Phototransistor Optocoupler (Isolation Barrier)",
+      "package": "DIP-4 or SOP-4 (wide creepage)",
+      "voltage_rating": "Isolation 5kVrms; VCEO 35V-80V; IF max 50mA",
+      "pinout_summary": "1:LED Anode (dot), 2:LED Cathode (Secondary/Cold side), 3:Transistor Emitter, 4:Transistor Collector (Primary/Hot side).",
+      "typical_surrounding_passives": "Straddles PCB isolation slot between secondary TL431 feedback and primary PWM controller FB pin.",
+      "known_failure_modes": "Degraded CTR (current transfer ratio) causes unstable SMPS output voltage or startup cycling; test LED forward drop (~1.1V) on pins 1-2 in diode mode."
+    },
+    {
+      "part": "LM2596",
+      "aliases": ["2596", "LM2596S", "LM2596-5.0", "LM2596-ADJ"],
+      "category": "3A 150kHz Simple Switcher Buck Regulator",
+      "package": "TO-263-5 (D2PAK-5) or TO-220-5",
+      "voltage_rating": "VIN 4.5V-40V; IOUT 3A",
+      "pinout_summary": "1:VIN, 2:OUT(SW), 3:GND (tied to tab), 4:FB, 5:ON/OFF",
+      "typical_surrounding_passives": "33µH-68µH inductor, SS34/1N5824 Schottky catch diode, input/output electrolytic caps.",
+      "known_failure_modes": "Counterfeit 50kHz LM2596 parts overheat with small inductors; VIN>40V transients (automotive load dump!) punch through pin 1-2."
+    },
+    {
+      "part": "AO3400",
+      "aliases": ["A09T", "3400", "AO3400A"],
+      "category": "N-Channel Logic-Level Power MOSFET",
+      "package": "SOT-23",
+      "voltage_rating": "VDS 30V; ID 5.7A; RDS(on) ~27mΩ @ 4.5V",
+      "pinout_summary": "Standard SOT-23: 1:Gate (bottom-left), 2:Source (bottom-right), 3:Drain (top center).",
+      "typical_surrounding_passives": "10kΩ-100kΩ gate pulldown resistor, 10Ω-100Ω gate drive resistor.",
+      "known_failure_modes": "Gate oxide puncture (G-S short) from ESD or inductive load spike; D-S dead short holds load permanently ON. Test body diode S->D (~0.55V)."
+    },
+    {
+      "part": "AO3401",
+      "aliases": ["A19T", "3401", "AO3401A"],
+      "category": "P-Channel Logic-Level Power MOSFET (High-Side / Reverse Polarity)",
+      "package": "SOT-23",
+      "voltage_rating": "VDS -30V; ID -4.0A; RDS(on) ~50mΩ @ -4.5V",
+      "pinout_summary": "Standard SOT-23: 1:Gate (bottom-left), 2:Source (bottom-right), 3:Drain (top center).",
+      "typical_surrounding_passives": "10kΩ-100kΩ gate-to-source pullup resistor, optional Zener gate clamp on >12V automotive inputs.",
+      "known_failure_modes": "On 12V-24V automotive/ECU rails without gate Zener, VGS > ±12V punctures gate oxide causing D-S/G-S short; test body diode D->S (~0.55V)."
+    },
+    {
+      "part": "SS34",
+      "aliases": ["B340", "SK34", "SS54", "SS14", "SS24"],
+      "category": "3A 40V Schottky Barrier Rectifier Diode",
+      "package": "SMA (DO-214AC) or SMB (DO-214AA)",
+      "voltage_rating": "VRRM 40V; IF 3A (SS14=1A, SS24=2A, SS54=5A)",
+      "pinout_summary": "2-pin polarized: gray/white stripe marks Cathode (-).",
+      "typical_surrounding_passives": "Buck/boost freewheeling catch diode or reverse-polarity input protection.",
+      "known_failure_modes": "Most common shorted semiconductor on buck converters—fails as a 0 Ω dead short in both directions; healthy diode mode reads 0.16V-0.28V forward, OL reverse."
+    },
+    {
+      "part": "USBLC6-2SC6",
+      "aliases": ["UL26", "L6", "SRV05-4", "TPD2E001"],
+      "category": "Low-Capacitance USB 2.0 ESD / TVS Protection Array",
+      "package": "SOT-23-6",
+      "voltage_rating": "VBUS 5.25V working; ESD ±15kV air",
+      "pinout_summary": "1:I/O1, 2:GND, 3:I/O2, 4:I/O2, 5:VBUS, 6:I/O1",
+      "typical_surrounding_passives": "Placed immediately adjacent to USB-C/Micro-USB connector on D+/D- and VBUS lines.",
+      "known_failure_modes": "Sacrifices itself during ESD or 12V/20V VBUS fault, shorting VBUS or D+/D- to GND; removing shorted TVS often restores board boot immediately for diagnosis."
+    },
+    {
+      "part": "TJA1050",
+      "aliases": ["TJA1051", "TJA1040", "TJA1042", "MCP2551", "SN65HVD230"],
+      "category": "Automotive High-Speed CAN-Bus Transceiver (ECU / ABS)",
+      "package": "SOIC-8 or HVSON-8",
+      "voltage_rating": "VCC 5V (3.3V on SN65HVD230); CANH/CANL bus fault tolerant ±40V to ±58V",
+      "pinout_summary": "1:TXD, 2:GND, 3:VCC, 4:RXD, 5:VREF/VIO, 6:CANL, 7:CANH, 8:S/STB",
+      "typical_surrounding_passives": "CAN common-mode choke, dual 60Ω split termination + 4.7nF cap (120Ω bus), NUP2105L/PESD1CAN ESD diode on CANH/CANL.",
+      "known_failure_modes": "Load-dump or accidental 12V/24V short onto CANH/CANL blows internal bus stage, dragging entire vehicle CAN bus down (causing 'No Comm with ABS/ECU'); check CANH/CANL diode drop to GND and 60Ω/120Ω resistance."
+    },
+    {
+      "part": "NUP2105L",
+      "aliases": ["PESD1CAN", "27E", "CAN-TVS"],
+      "category": "Dual Bidirectional Automotive CAN-Bus ESD/TVS Diode",
+      "package": "SOT-23",
+      "voltage_rating": "VRWM 24V; VBR ~27V",
+      "pinout_summary": "1:CANH, 2:CANL, 3:GND (common anode/cathode bidirectional).",
+      "typical_surrounding_passives": "Placed right at ECU/ABS harness connector pins before CAN choke and TJA1050.",
+      "known_failure_modes": "Shorts CANH or CANL to GND after jump-start surge or wiring harness chafe, silencing ABS/ECU diagnostics."
+    },
+    {
+      "part": "TLE4275",
+      "aliases": ["TLE4275G", "TLE4267", "L4949", "NCV4275"],
+      "category": "Automotive 5V Low-Drop Regulator with Watchdog/Reset (ECU/ABS)",
+      "package": "TO-263-5 (D2PAK-5) or TO-252-5",
+      "voltage_rating": "VIN up to 42V (automotive load-dump rated); VOUT 5.0V ±2% 450mA",
+      "pinout_summary": "1:VIN, 2:RO (Reset Out), 3:GND (tab), 4:D (Reset Delay cap), 5:VOUT (5V)",
+      "typical_surrounding_passives": "Input reverse-polarity diode + 22µF-100µF automotive cap, output 22µF cap, delay cap on pin D.",
+      "known_failure_modes": "Cracked solder joint on D2PAK thermal tab or pin 1/5 causes intermittent ECU/ABS power loss over bumps; dead 5V rail or stuck-low RO reset line prevents MCU boot."
+    },
+    {
+      "part": "SMBJ18A",
+      "aliases": ["SMCJ18A", "SMBJ24A", "SMBJ15A", "P6KE18A", "LM/LE marking"],
+      "category": "Automotive 12V Rail TVS Surge Protection Diode",
+      "package": "SMB (DO-214AA) or SMC (DO-214AB)",
+      "voltage_rating": "VRWM 18V (12V system); VBR ~20V; 600W-1500W pulse",
+      "pinout_summary": "Unidirectional (cathode bar to +12V, anode to GND) or bidirectional (no bar, CA suffix).",
+      "typical_surrounding_passives": "Mounted directly across ECU/ABS +12V ignition/battery entry right after fuse.",
+      "known_failure_modes": "Reverse jump-start or alternator load dump welds TVS into a dead 0 Ω short, blowing the vehicle ABS/ECU fuse repeatedly; check diode mode across pads."
+    },
+    {
+      "part": "W25Q64",
+      "aliases": ["W25Q128", "W25Q32", "MX25L64", "GD25Q64", "25Q128JV"],
+      "category": "SPI NOR Flash Memory (Motherboard BIOS / ECU Firmware)",
+      "package": "SOIC-8 (208mil wide) or WSON-8",
+      "voltage_rating": "VCC 3.3V (JV/FV) or 1.8V (JW/FW — DO NOT apply 3.3V to 1.8V chip!)",
+      "pinout_summary": "1:/CS, 2:DO(IO1), 3:/WP, 4:GND, 5:DI(IO0), 6:CLK, 7:/HOLD, 8:VCC",
+      "typical_surrounding_passives": "100nF VCC decoupling cap, 10kΩ pullups on /CS, /WP, /HOLD, 33Ω series damping resistors.",
+      "known_failure_modes": "Corrupted BIOS prevents motherboard POST; 3.3V programmer applied to 1.8V 'JW' variant destroys chip; knocked-off 33Ω SPI resistor near chip causes no-boot."
+    },
+    {
+      "part": "TPS51225",
+      "aliases": ["RT8223", "BQ24780", "SY8286", "51225"],
+      "category": "Motherboard / Laptop Dual 3.3V & 5V Always-On Buck Controller",
+      "package": "QFN-20 (3x3mm)",
+      "voltage_rating": "VIN 5.5V-24V (19V adapter rail); VREG3 3.3V LDO, VREG5 5V LDO",
+      "pinout_summary": "VIN, VREG3, VREG5, EN1/EN2, DRVH/DRVL high/low-side gate drives, VBST, CS, GND thermal pad.",
+      "typical_surrounding_passives": "Dual external N-MOSFET pairs + 2.2µH-4.7µH power inductors, 100nF bootstrap caps, 3.3V/5V polymer output caps.",
+      "known_failure_modes": "Shorted VREG3/VREG5 LDO rail kills EC/Super I/O; shorted high-side MOSFET dumps 19V into 3.3V/5V board rail; inspect QFN corners for liquid corrosion."
+    },
+    {
+      "part": "IT8586E",
+      "aliases": ["IT8987E", "KB9012", "ENE KB9022", "NPCE288", "NCT6798D"],
+      "category": "Motherboard / Laptop Embedded Controller (EC) / Super I/O",
+      "package": "LQFP-128 (0.4mm pitch)",
+      "voltage_rating": "VCC 3.3V Always-On",
+      "pinout_summary": "128 fine-pitch pins managing power sequencing, PWRBTN, RSMRST#, fan PWM, keyboard matrix, LPC/eSPI bus, SMBus.",
+      "typical_surrounding_passives": "Multiple 100nF 3.3V decoupling caps, 32.768 kHz crystal, SPI/internal flash, 0402 pullups.",
+      "known_failure_modes": "Prime victim of liquid spill dendritic corrosion bridging 0.4mm legs; dead 3V_ALW rail or corroded RSMRST#/LID_SW# pin prevents motherboard power-on."
+    },
+    {
+      "part": "IRFZ44N",
+      "aliases": ["IRLR2905", "IRL3803", "STP55NF06", "AOD4184"],
+      "category": "High-Current Power N-MOSFET (Motor / Solenoid / ECU Driver)",
+      "package": "TO-220, TO-252 (DPAK), or TO-263 (D2PAK)",
+      "voltage_rating": "VDS 40V-60V; ID 40A-55A; RDS(on) 8-22mΩ",
+      "pinout_summary": "Facing markings left-to-right: 1:Gate, 2:Drain (also metal tab), 3:Source.",
+      "typical_surrounding_passives": "Gate resistor (10-100Ω), 10kΩ gate pulldown, flyback diode across inductive ABS pump/solenoid coil.",
+      "known_failure_modes": "Inductive kickback or locked ABS pump motor shorts D-S (pump runs nonstop even with key off!) or cracks solder fillet on thermal tab."
+    },
+    {
+      "part": "LM7805",
+      "aliases": ["7805", "78M05", "78L05", "L7805"],
+      "category": "Fixed 5V Linear Voltage Regulator",
+      "package": "TO-220, TO-252 (DPAK), SOT-89",
+      "voltage_rating": "VIN 7V-35V; VOUT 5.0V; IOUT 0.1A(L) / 0.5A(M) / 1.5A",
+      "pinout_summary": "TO-220/DPAK: 1:IN, 2:GND (tab), 3:OUT. (WARNING: 78L05 TO-92 is reversed: 1:OUT, 2:GND, 3:IN!).",
+      "typical_surrounding_passives": "330nF input cap, 100nF output cap, optional reverse diode across IN-OUT.",
+      "known_failure_modes": "Overheating from high VIN drop; cracked GND tab solder joint on vibration-prone boards."
+    },
+    {
+      "part": "LM317",
+      "aliases": ["LM317T", "LM317M", "LM317L"],
+      "category": "Adjustable Positive Linear Voltage Regulator (1.25V-37V)",
+      "package": "TO-220, TO-252, SOT-223",
+      "voltage_rating": "VIN-VOUT max 40V; VREF 1.25V; IOUT 1.5A",
+      "pinout_summary": "1:ADJ, 2:VOUT (tab), 3:VIN — same pin order as AMS1117, NOT 7805!",
+      "typical_surrounding_passives": "240Ω resistor from VOUT to ADJ, R2 from ADJ to GND (VOUT = 1.25*(1+R2/R1)).",
+      "known_failure_modes": "Open R2 or wiper lift sends VOUT straight to VIN-2V, destroying downstream circuits."
+    },
+    {
+      "part": "FUSB302",
+      "aliases": ["FUSB302B", "TPS65987", "CH224K", "IP2721"],
+      "category": "USB-C Power Delivery (PD) / CC Controller",
+      "package": "WLCSP-9, MLP-14, or QFN-16/56",
+      "voltage_rating": "VBUS sense up to 24V; CC1/CC2 5V-20V tolerant",
+      "pinout_summary": "CC1, CC2, VBUS, VCONN, I2C SDA/SCL, INT_N, VDD(3.3V), GND.",
+      "typical_surrounding_passives": "USB-C receptacle CC1/CC2 ESD diodes, VBUS N/P-MOSFET load switches, 100nF/1µF VDD caps.",
+      "known_failure_modes": "20V VBUS shorting onto adjacent CC1/CC2 pin in dirty/bent USB-C port blows CC controller (no 5V/20V negotiation, stuck at 0V or 5V 0A)."
+    },
+    {
+      "part": "AP2112K",
+      "aliases": ["AP2112K-3.3", "G3", "G3A", "AP2112"],
+      "category": "600mA Low-Dropout CMOS Linear Regulator (LDO)",
+      "package": "SOT-23-5",
+      "voltage_rating": "VIN 2.5V-6.0V (abs max 6.5V); VOUT 3.3V fixed; IOUT 600mA",
+      "pinout_summary": "1:VIN, 2:GND, 3:EN (active high), 4:NC, 5:VOUT",
+      "typical_surrounding_passives": "1µF ceramic input and output MLCCs, 100kΩ EN pull-up resistor to VIN.",
+      "known_failure_modes": "VIN > 6.5V (e.g., 9V/12V adapter spike) blows internal pass FET shorting VIN to VOUT or GND; check Pin 3 EN voltage before assuming dead LDO."
+    },
+    {
+      "part": "BQ24195",
+      "aliases": ["BQ24195L", "BQ24295", "BQ25895", "24195"],
+      "category": "I2C-Controlled 2.5A-4.5A Single-Cell Switch-Mode Li-Ion Charger & NVDC Power Path",
+      "package": "QFN-24 (4x4mm, exposed GND pad)",
+      "voltage_rating": "VBUS 3.9V-17V (abs max 22V); VBAT 3.5V-4.4V; Boost OTG 5V",
+      "pinout_summary": "1:VBUS, 2:PSEL, 3:PG, 4:STAT, 5:SCL, 6:SDA, 13-14:BAT, 15-16:SYS, 19-20:SW, 21:BTST, 23:PMID, 24:VBUS",
+      "typical_surrounding_passives": "2.2µH shielded power inductor on SW-to-SYS, 47nF BTST bootstrap cap, 10µF VBUS/PMID/SYS/BAT MLCCs, 10kΩ NTC divider.",
+      "known_failure_modes": "Shorted PMID or SYS MLCC drags charger into hiccup; cracked BTST cap kills switching; shorted internal RBFET/HSFET dead-shorts VBUS to GND."
+    },
+    {
+      "part": "INA219",
+      "aliases": ["INA219A", "INA219B", "INA226", "219"],
+      "category": "I2C High-Side Current/Power Shunt Monitor",
+      "package": "SOT-23-8 or SOIC-8",
+      "voltage_rating": "VS 3.0V-5.5V; Common-Mode Bus Voltage 0V-26V (INA226: 36V)",
+      "pinout_summary": "SOIC-8: 1:IN+, 2:IN-, 3:GND, 4:VS, 5:SCL, 6:SDA, 7:A0, 8:A1",
+      "typical_surrounding_passives": "Low-ohm precision shunt resistor (R100 = 0.1 Ω or R010 = 0.01 Ω) across IN+/IN-, 100nF VS bypass cap, 4.7kΩ-10kΩ I2C pull-ups.",
+      "known_failure_modes": "Bus voltage >26V or reverse battery across IN+/IN- blows differential input stage (shorts bus to GND or reports pegged 32A/0V over I2C); verify shunt resistor R100 is not open."
+    },
+    {
+      "part": "IRLZ44N",
+      "aliases": ["IRLZ44", "IRLZ44NPBF", "IRLZ34N"],
+      "category": "Logic-Level N-Channel Power MOSFET (5V Gate Drive)",
+      "package": "TO-220AB (also DPAK/D2PAK variants)",
+      "voltage_rating": "VDS 55V; ID 47A; VGS(th) 1.0V-2.0V; RDS(on) ~22mΩ @ 5V VGS",
+      "pinout_summary": "Facing markings left-to-right: 1:Gate, 2:Drain (metal tab), 3:Source.",
+      "typical_surrounding_passives": "10Ω-100Ω gate series resistor, 10kΩ gate-to-source pulldown, fast flyback diode across inductive motor/solenoid load.",
+      "known_failure_modes": "Over-current or inductive voltage spike (>55V) shorts Drain-to-Source permanently ON or punctures Gate-to-Source oxide; check diode mode S->D (~0.55V) and G-S open."
+    }
+  ]
+}

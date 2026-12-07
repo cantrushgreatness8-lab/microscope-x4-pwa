@@ -1,0 +1,30 @@
+{
+  "timestamp": "2026-12-07T19:50:15Z",
+  "repos": [
+    {
+      "name": "kicad-skills",
+      "url": "https://github.com/IxTechCrypto/kicad-skills.git",
+      "purpose": "KiCad PCB DRC, clearance, power/signal integrity, and layout review rules",
+      "local_path": "/home/antigravity/external_ee_resources/kicad-skills",
+      "status": "cloned",
+      "detail": "Shallow clone succeeded."
+    },
+    {
+      "name": "kicad-mcp-pro",
+      "url": "https://github.com/oaslananka/kicad-mcp-pro.git",
+      "purpose": "KiCad MCP PCB inspection, netlist/BOM auditing, and design rule automation",
+      "local_path": "/home/antigravity/external_ee_resources/kicad-mcp-pro",
+      "status": "cloned",
+      "detail": "Shallow clone succeeded."
+    },
+    {
+      "name": "datasheet-schema",
+      "url": "https://github.com/nkorai/datasheet-schema.git",
+      "purpose": "Structured machine-readable electronic component datasheet JSON schemas",
+      "local_path": "/home/antigravity/external_ee_resources/datasheet-schema",
+      "status": "cloned",
+      "detail": "Shallow clone succeeded."
+    }
+  ],
+  "synthesized_skill": ".agents/skills/ee-microscope-inspector/SKILL.md"
+}

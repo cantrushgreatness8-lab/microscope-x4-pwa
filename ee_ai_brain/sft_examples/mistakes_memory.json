@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.0.0",
+  "description": "Continual-learning bench mistake-correction memory. Verified technician corrections are automatically retrieved and injected as high-priority guardrails into future microscope prompts.",
+  "corrections": [
+    {
+      "id": "MISTAKE-001",
+      "timestamp": "2026-12-07T00:00:00Z",
+      "image_path": "",
+      "ocr_text": "FB10 0402",
+      "wrong_guess": "Flagged matte black 0402 part FB10 as a dead-shorted MLCC capacitor because multimeter read 0.2 Ω.",
+      "verified_ground_truth": "FB10 is a healthy series ferrite bead (matte dark charcoal body, silkscreen FB). Healthy ferrite beads read < 1 Ω DC end-to-end; always check either end to GND to test for rail shorts.",
+      "tags": ["ferrite", "fb", "mlcc", "0402", "short", "motherboard"]
+    },
+    {
+      "id": "MISTAKE-002",
+      "timestamp": "2026-12-07T00:00:00Z",
+      "image_path": "",
+      "ocr_text": "QFN glare amber residue",
+      "wrong_guess": "Diagnosed shiny white line between two QFN leads as a solder bridge and brown sheen around pads as PCB burn.",
+      "verified_ground_truth": "White line was specular microscope ring-LED glare and brown sheen was uncleaned amber rosin flux. After IPA cleaning and tilting lighting, pads were completely clean and tested OL in continuity mode.",
+      "tags": ["glare", "flux", "rosin", "bridge", "burn", "qfn"]
+    },
+    {
+      "id": "MISTAKE-003",
+      "timestamp": "2026-12-07T00:00:00Z",
+      "image_path": "",
+      "ocr_text": "NMAX ABS J1 relay pin",
+      "wrong_guess": "Passed automotive ABS connector solder joint as good because top fillet looked shiny.",
+      "verified_ground_truth": "At 6x zoom with oblique lighting, a dark circumferential hairline stress crack encircled the pin base inside the solder cone, causing intermittent ABS loss over road bumps. Always inspect high-vibration ECU/ABS through-hole pins for ring cracks.",
+      "tags": ["nmax", "abs", "ecu", "ring", "crack", "connector", "solder"]
+    }
+  ]
+}

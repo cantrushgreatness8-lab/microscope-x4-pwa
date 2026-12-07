@@ -1,0 +1,99 @@
+{
+  "schema_version": "1.0.0",
+  "description": "Machine-readable SMD silkscreen designators, package geometries, full IEC 60062 EIA-96 96-entry resistor lookup table, 3/4-digit/R-notation decoding rules, and unmarked MLCC dielectric visual inspection rules.",
+  "silkscreen_designators": {
+    "R": { "component": "Resistor", "notes": "Fixed thick/thin film SMD or through-hole resistor; check for open/drift after thermal stress." },
+    "RN": { "component": "Resistor Network / Array", "notes": "4- or 8-resistor isolated or bussed array (e.g., 0603x4 on DDR RAM / address bus)." },
+    "RT": { "component": "Thermistor (NTC / PTC)", "notes": "Temperature sensing (battery pack NTC) or inrush/overcurrent limiting (PTC resettable)." },
+    "RV": { "component": "Varistor (MOV) or Potentiometer", "notes": "On AC mains / ECU power entry: Metal Oxide Varistor surge clamp; inspect for splitting or scorching." },
+    "C": { "component": "Capacitor (MLCC, Tantalum, Electrolytic, Polymer)", "notes": "Most common silent short on power rails; tan/brown unmarked SMD blocks are MLCCs." },
+    "L": { "component": "Inductor / Choke", "notes": "Dark gray/black ferrite core or shielded wirewound power inductor for buck/boost converters." },
+    "FB": { "component": "Ferrite Bead", "notes": "Very dark matte charcoal/black SMD chip (unlike tan MLCC); reads near 0 Ω DC continuity, high impedance at MHz." },
+    "D": { "component": "Diode (Rectifier, Schottky, Zener, TVS, LED)", "notes": "Polarized with cathode bar/band; check forward voltage drop in diode mode (~0.18-0.35V Schottky, ~0.55-0.75V silicon)." },
+    "CR": { "component": "Crystal Rectifier / Diode / TVS", "notes": "Legacy/industrial/automotive ECU silkscreen designator for diodes and transient voltage suppressors." },
+    "Q": { "component": "Transistor (MOSFET, BJT, IGBT)", "notes": "3-pin SOT-23, SOT-223, DPAK, D2PAK, or QFN power MOSFET; verify gate-to-source and drain-to-source shorts." },
+    "U": { "component": "Integrated Circuit (IC)", "notes": "Regulators, MCUs, op-amps, CAN transceivers, BMS ICs, SPI flash, drivers. Verify Pin-1 dot/chamfer." },
+    "Y": { "component": "Crystal Oscillator / Ceramic Resonator", "notes": "Metal can or 4-pad ceramic package (8 MHz, 12 MHz, 16 MHz, 24 MHz, 32.768 kHz) paired with two pF load caps." },
+    "F": { "component": "Fuse / Polyfuse", "notes": "Check 0 Ω continuity; a blown fuse almost always indicates a downstream short (TVS, MOSFET, or MLCC)." },
+    "T": { "component": "Transformer", "notes": "SMPS flyback isolation transformer or CAN/Ethernet common-mode choke; crosses primary-to-secondary barrier." },
+    "J": { "component": "Connector / Header / Jack", "notes": "High mechanical/vibration stress point on automotive ECUs and ABS modules; inspect solder rings for fatigue cracks." },
+    "TP": { "component": "Test Point", "notes": "Exposed gold/tin copper pad used for bench probing rail voltages, SWD/JTAG, or CAN_H/CAN_L waveforms." }
+  },
+  "smd_packages": {
+    "01005": { "imperial": "01005", "metric": "0402M", "length_mm": 0.40, "width_mm": 0.20, "height_mm": 0.13, "typical_power_w": 0.031, "visual_cues": "Microscopic dust-sized chip found in phones and high-density laptop/DDR5 PCBs; always unmarked." },
+    "0201": { "imperial": "0201", "metric": "0603M", "length_mm": 0.60, "width_mm": 0.30, "height_mm": 0.23, "typical_power_w": 0.05, "visual_cues": "Very small coupling/decoupling passive around motherboard CPU/RAM sockets; usually unmarked; easily knocked off." },
+    "0402": { "imperial": "0402", "metric": "1005M", "length_mm": 1.00, "width_mm": 0.50, "height_mm": 0.35, "typical_power_w": 0.063, "visual_cues": "Standard modern motherboard/ECU passive; resistors black top (usually unmarked or tiny 3-digit), MLCCs tan/brown, ferrite beads matte black." },
+    "0603": { "imperial": "0603", "metric": "1608M", "length_mm": 1.60, "width_mm": 0.80, "height_mm": 0.45, "typical_power_w": 0.10, "visual_cues": "Common automotive ECU/ABS & general SMD size; resistors usually carry 3-digit or EIA-96 laser markings; MLCCs unmarked tan." },
+    "0805": { "imperial": "0805", "metric": "2012M", "length_mm": 2.00, "width_mm": 1.25, "height_mm": 0.60, "typical_power_w": 0.125, "visual_cues": "Easy-to-read 3- or 4-digit markings; thicker tan MLCCs prone to flex cracking near board edges/screw holes." },
+    "1206": { "imperial": "1206", "metric": "3216M", "length_mm": 3.20, "width_mm": 1.60, "height_mm": 0.65, "typical_power_w": 0.25, "visual_cues": "Higher-power current sense, snubber, or power rail MLCC; high mechanical flex-crack risk if oriented perpendicular to board flex." },
+    "SOT-23": { "imperial": "SOT-23-3", "metric": "TO-236AB", "length_mm": 2.90, "width_mm": 1.30, "height_mm": 1.00, "pin_pitch_mm": 0.95, "visual_cues": "3-pin black epoxy body (2 pins on one side, 1 on opposite); 2-3 character top code (NOT full part number—never guess without cross-ref)." },
+    "SOT-23-5": { "imperial": "SOT-23-5", "metric": "SC-74A", "length_mm": 2.90, "width_mm": 1.60, "height_mm": 1.10, "pin_pitch_mm": 0.95, "visual_cues": "5-pin small IC (3 pins one side, 2 opposite): LDOs, boost converters, op-amps, USB ESD/current limiters." },
+    "SOT-23-6": { "imperial": "SOT-23-6", "metric": "SC-74", "length_mm": 2.90, "width_mm": 1.60, "height_mm": 1.10, "pin_pitch_mm": 0.95, "visual_cues": "6-pin IC (3 per side): DW01A BMS, MT3608 boost, USBLC6-2SC6 ESD TVS, dual MOSFETs." },
+    "SOT-223": { "imperial": "SOT-223", "metric": "TO-261AA", "length_mm": 6.50, "width_mm": 3.50, "height_mm": 1.60, "pin_pitch_mm": 2.30, "visual_cues": "3 gull-wing leads + 1 wide thermal tab (commonly internally tied to middle pin, e.g., AMS1117 VOUT)." },
+    "SOD-123": { "imperial": "SOD-123", "metric": "DO-219AD", "length_mm": 2.70, "width_mm": 1.60, "height_mm": 1.10, "visual_cues": "2-pin rectangular black diode package with cathode stripe on one end; check bar carefully for polarity." },
+    "SMA_SMB_SMC": { "imperial": "SMA/SMB/SMC", "metric": "DO-214AC/AA/AB", "length_mm": 4.50, "width_mm": 3.60, "height_mm": 2.20, "visual_cues": "Power Schottky (SS34) and automotive TVS diodes (SMBJ/SMCJ); white/gray cathode band unless bidirectional TVS." },
+    "SOIC-8": { "imperial": "SOIC-8", "metric": "SOP-8", "length_mm": 4.90, "width_mm": 3.90, "height_mm": 1.50, "pin_pitch_mm": 1.27, "visual_cues": "8 gull-wing pins at 1.27 mm pitch; Pin 1 marked by dot, notch, or chamfered long edge (TP4056, LM358, TJA1050, W25Q64)." },
+    "QFN": { "imperial": "QFN-16..64", "metric": "MLF", "length_mm": 3.00, "width_mm": 3.00, "height_mm": 0.85, "pin_pitch_mm": 0.50, "visual_cues": "Leadless square package with exposed bottom thermal pad and tiny side castellations; inspect side fillets at angled lighting for cold/open joints." },
+    "LQFP": { "imperial": "LQFP-32..144", "metric": "QFP", "length_mm": 7.00, "width_mm": 7.00, "height_mm": 1.40, "pin_pitch_mm": 0.50, "visual_cues": "Fine-pitch gull-wing leads on all 4 sides (STM32, Super I/O, ECU MCUs); prone to micro-bridges and dendritic corrosion between leads." },
+    "BGA": { "imperial": "BGA/WLCSP", "metric": "FBGA", "length_mm": 8.00, "width_mm": 8.00, "height_mm": 1.20, "pin_pitch_mm": 0.80, "visual_cues": "Solder balls hidden underneath package (DDR RAM ICs, SoCs, chipsets); optical microscope can only inspect outer ball row, underfill cracks, and surrounding passives." }
+  },
+  "resistor_decoding": {
+    "zero_ohm_jumpers": ["0", "00", "000", "0000"],
+    "r_notation_rule": "Letter 'R' (or 'r') acts as a decimal point in Ohms (e.g., 4R7 = 4.7 Ω, R10 = 0.10 Ω, 0R22 = 0.22 Ω, R010 = 0.010 Ω current sense). 'K' = kΩ decimal (e.g., 4K7 = 4.7 kΩ), 'M' = MΩ decimal (e.g., 1M5 = 1.5 MΩ).",
+    "three_digit_rule": "First two digits are significant figures, third digit is power-of-10 multiplier in Ohms (typically 5% tolerance). Formula: (d1*10 + d2) * 10^d3. Example: 472 = 47 * 10^2 = 4700 Ω = 4.7 kΩ; 103 = 10 kΩ; 512 = 5.1 kΩ.",
+    "four_digit_rule": "First three digits are significant figures, fourth digit is power-of-10 multiplier in Ohms (typically 1% tolerance). Formula: (d1*100 + d2*10 + d3) * 10^d4. Example: 5101 = 510 * 10^1 = 5.1 kΩ; 1002 = 10.0 kΩ; 4990 = 499 Ω.",
+    "eia96_rule": "Used on 1% precision 0603 SMD resistors: 2-digit code (01..96) maps to a 3-digit base value in eia96_table, followed by a multiplier letter in eia96_multipliers. Example: 01C = 100 * 100 = 10 kΩ; 68X = 499 * 0.1 = 49.9 Ω; 69B = 511 * 10 = 5.11 kΩ.",
+    "eia96_multipliers": {
+      "Z": 0.001,
+      "Y": 0.01,
+      "R": 0.01,
+      "X": 0.1,
+      "S": 0.1,
+      "A": 1,
+      "B": 10,
+      "H": 10,
+      "C": 100,
+      "D": 1000,
+      "E": 10000,
+      "F": 100000
+    },
+    "eia96_table": {
+      "01": 100, "02": 102, "03": 105, "04": 107, "05": 110, "06": 113, "07": 115, "08": 118,
+      "09": 121, "10": 124, "11": 127, "12": 130, "13": 133, "14": 137, "15": 140, "16": 143,
+      "17": 147, "18": 150, "19": 154, "20": 158, "21": 162, "22": 165, "23": 169, "24": 174,
+      "25": 178, "26": 182, "27": 187, "28": 191, "29": 196, "30": 200, "31": 205, "32": 210,
+      "33": 215, "34": 221, "35": 226, "36": 232, "37": 237, "38": 243, "39": 249, "40": 255,
+      "41": 261, "42": 267, "43": 274, "44": 280, "45": 287, "46": 294, "47": 301, "48": 309,
+      "49": 316, "50": 324, "51": 332, "52": 340, "53": 348, "54": 357, "55": 365, "56": 374,
+      "57": 383, "58": 392, "59": 402, "60": 412, "61": 422, "62": 432, "63": 442, "64": 453,
+      "65": 464, "66": 475, "67": 487, "68": 499, "69": 511, "70": 523, "71": 536, "72": 549,
+      "73": 562, "74": 576, "75": 590, "76": 604, "77": 619, "78": 634, "79": 649, "80": 665,
+      "81": 681, "82": 698, "83": 715, "84": 732, "85": 750, "86": 768, "87": 787, "88": 806,
+      "89": 825, "90": 845, "91": 866, "92": 887, "93": 909, "94": 931, "95": 953, "96": 976
+    }
+  },
+  "mlcc_visual_cues": {
+    "unmarked_warning": "MLCC capacitors NEVER have printed capacitance values on 0201-1206 bodies. Never guess a capacitance value from color or size alone; measure out-of-circuit with an LCR meter.",
+    "dielectric_cues": {
+      "C0G_NP0": {
+        "appearance": "Pale beige, light gray, or off-white thin ceramic body; low profile.",
+        "typical_use": "Crystal load caps (10-33 pF), RF matching, timing/filter networks.",
+        "notes": "Zero DC bias derating, low capacitance (pF to few nF)."
+      },
+      "X5R_X7R": {
+        "appearance": "Medium-to-dark caramel tan or rich brown thicker ceramic body.",
+        "typical_use": "Power rail decoupling (100 nF, 1 µF, 10 µF, 22 µF) on MCU, VRM, ECU, and BMS rails.",
+        "notes": "High volumetric capacitance; major source of dead shorts on power rails."
+      }
+    },
+    "mlcc_vs_ferrite_bead": {
+      "mlcc": "Smooth glossy/semi-glossy tan, beige, or brown ceramic body; reads open-circuit (high Ω / rising RC charge) in DC resistance mode when healthy.",
+      "ferrite_bead": "Matte dark charcoal or black granular body (sometimes dark gray); reads < 1 Ω DC continuity end-to-end when healthy. Never confuse a healthy ferrite bead's 0 Ω reading for a shorted MLCC!"
+    },
+    "flex_crack_signatures": {
+      "common_locations": "Within 3 mm of PCB mounting screw holes, snap-off V-score depaneling edges, heavy automotive ECU connectors, or RAM/PCIe insertion edges.",
+      "visual_cues": "Hairline 45-degree diagonal crack starting near the metallic termination cap and propagating into the tan ceramic body; often invisible at 1x and requires 4x-8x angled side lighting or Hi-Edge filter.",
+      "electrical_failure": "Internal electrode plates shear and touch, producing either an intermittent short under board flex, a low-ohm leakage (5-200 Ω), or thermal runaway / pinhole scorch mark."
+    }
+  }
+}

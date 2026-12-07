@@ -1,0 +1,247 @@
+{
+  "schema_version": "1.0.0",
+  "description": "8 gold-standard supervised few-shot diagnostic demonstrations pairing microscope visual observations + OCR strings with structured engineering diagnoses, macro circuit impact, and multimeter bench verification steps.",
+  "examples": [
+    {
+      "id": "GOLD-01",
+      "scenario": "Shorted AMS1117-3.3 LDO Feeding ESP32 Rail",
+      "input": {
+        "visual_description": "SOT-223 3-pin regulator U2 with wide top tab shows faint thermal discoloration in soldermask underneath Pin 2 tab. Adjacent tan 0805 MLCC C4 looks physically clean. Downstream ESP32 module refuses to boot.",
+        "ocr_string": "AMS1117 3.3 2142"
+      },
+      "ideal_diagnosis": {
+        "components_detected": [
+          { "designator": "U2", "package": "SOT-223", "marking": "AMS1117 3.3", "decoded_value": "3.3V 1A LDO Regulator", "confidence": 0.96 },
+          { "designator": "C4", "package": "0805", "marking": "unmarked", "decoded_value": "MLCC output capacitor (value unmeasurable optically)", "confidence": 0.85 }
+        ],
+        "defects_found": [
+          {
+            "type": "thermal_stress_suspected_ldo_short",
+            "severity": "fail",
+            "bounding_box": [320, 280, 610, 560],
+            "explanation": "Thermal darkening around U2 VOUT tab indicates sustained overcurrent or internal VIN-to-VOUT breakdown on AMS1117-3.3."
+          }
+        ],
+        "macro_circuit_impact": "If AMS1117 fails shorted between Pin 3 (VIN 5V) and Pin 2 (VOUT 3.3V), full 5V dumps directly onto the 3.3V logic rail, risking permanent damage to the ESP32/MCU.",
+        "multimeter_verification_steps": [
+          "Power OFF board. Measure resistance between Pin 1 (GND) and Pin 2 (VOUT/tab): < 10 Ω confirms a dead short on the 3.3V rail.",
+          "Measure resistance between Pin 3 (VIN) and Pin 2 (VOUT): low resistance confirms internal LDO pass-transistor short.",
+          "Lift Pin 2 (or remove U2) and re-check 3.3V rail to GND to isolate whether the short is U2, C4, or the downstream ESP32."
+        ],
+        "safety_warnings": ["Disconnect USB/battery power before probing resistance; do not re-apply 5V until VIN-to-VOUT isolation is verified."]
+      }
+    },
+    {
+      "id": "GOLD-02",
+      "scenario": "Missing 5.1 kΩ USB-C CC1 Resistor Preventing PD Power",
+      "input": {
+        "visual_description": "USB-C receptacle J1 shows two 0402 pad pairs tied to CC1 and CC2. R11 carries marking '512' with clean fillets; adjacent R12 pad pair has bare tinned solder domes with component sheared off.",
+        "ocr_string": "J1 R11 512 R12"
+      },
+      "ideal_diagnosis": {
+        "components_detected": [
+          { "designator": "R11", "package": "0402", "marking": "512", "decoded_value": "5.1 kΩ (±5%, 3-digit)", "confidence": 0.95 },
+          { "designator": "R12", "package": "0402", "marking": "missing", "decoded_value": "Missing CC pull-down resistor (likely 5.1 kΩ matching R11)", "confidence": 0.92 }
+        ],
+        "defects_found": [
+          {
+            "type": "missing_component",
+            "severity": "fail",
+            "bounding_box": [440, 520, 520, 610],
+            "explanation": "R12 is knocked off its 0402 pads on one USB-C CC line; bare solder pads remain intact with no pad lift."
+          }
+        ],
+        "macro_circuit_impact": "USB-C PD chargers require independent 5.1 kΩ Rd pull-downs on BOTH CC1 and CC2. With R12 missing, USB-C-to-C cables will output 0V in one plug orientation (or fail PD handshake entirely) while legacy USB-A-to-C still delivers 5V.",
+        "multimeter_verification_steps": [
+          "Measure R11 in-circuit resistance to GND (expect ~5.1 kΩ).",
+          "Measure R12 top pad to USB-C CC pin for continuity, and bottom pad to GND.",
+          "Install a 5.1 kΩ 1% 0402 resistor (marking 5101 or 69B) at R12 and verify 5V VBUS appears in both USB-C cable flip orientations."
+        ],
+        "safety_warnings": ["Unplug USB-C cable before soldering near J1 to avoid bridging VBUS to CC pins."]
+      }
+    },
+    {
+      "id": "GOLD-03",
+      "scenario": "NMAX ABS / Automotive ECU Cracked Connector Solder Ring & Green Via Corrosion",
+      "input": {
+        "visual_description": "Through-hole harness header J1 Pin 4 shows a dark circular hairline crack encircling the pin in the solder fillet. 2 mm away near SOIC-8 IC U5 (marking TJA1050), green-teal chalky crust bridges two vias and Pin 6-7.",
+        "ocr_string": "J1 TJA1050"
+      },
+      "ideal_diagnosis": {
+        "components_detected": [
+          { "designator": "J1-P4", "package": "Through-hole harness pin", "marking": "J1", "decoded_value": "Automotive harness pin", "confidence": 0.93 },
+          { "designator": "U5", "package": "SOIC-8", "marking": "TJA1050", "decoded_value": "High-Speed CAN-Bus Transceiver", "confidence": 0.96 }
+        ],
+        "defects_found": [
+          {
+            "type": "cracked_solder_ring",
+            "severity": "fail",
+            "bounding_box": [180, 120, 390, 310],
+            "explanation": "Circumferential fatigue crack around J1 Pin 4 solder cone caused by engine/road vibration and thermal cycling."
+          },
+          {
+            "type": "dendritic_liquid_corrosion",
+            "severity": "fail",
+            "bounding_box": [480, 560, 690, 780],
+            "explanation": "Green copper-chloride moisture corrosion bridging TJA1050 Pin 6 (CANL) and Pin 7 (CANH) and attacking adjacent vias."
+          }
+        ],
+        "macro_circuit_impact": "Leakage across CANL/CANH and an intermittent harness joint drop the ABS module off the vehicle CAN network, triggering permanent ABS warning light and 'No Communication' OBD faults.",
+        "multimeter_verification_steps": [
+          "Clean green corrosion thoroughly with 99% IPA and soft ESD brush, then re-inspect darkened vias under 4x-8x zoom.",
+          "Measure resistance between U5 Pin 6 (CANL) and Pin 7 (CANH) unpowered: expect ~120 Ω on standalone bench module (or open if unterminated), NOT < 30 Ω.",
+          "Check diode mode from Pin 6 and Pin 7 to Pin 2 (GND): both should read symmetrical (~0.5V-0.7V); a short implicates U5 or the adjacent CAN TVS (NUP2105L).",
+          "Wick old fatigued solder from J1 Pin 4, reflow with fresh Sn63/Pb37 + rosin flux, verify continuity under gentle flex, and reapply automotive conformal coating after bench testing."
+        ],
+        "safety_warnings": ["SAFETY-CRITICAL ABS/ECU MODULE: After repair, perform full bench power + CAN communication + wheel-speed simulation verification before returning to vehicle service."]
+      }
+    },
+    {
+      "id": "GOLD-04",
+      "scenario": "Motherboard RAM / VRM Knocked-Off 0402 MLCC vs Healthy Ferrite Bead",
+      "input": {
+        "visual_description": "Near DDR4 DIMM slot, matte black 0402 chip FB12 reads 0.2 Ω in continuity mode. Right beside it, C108 shows torn solder pads with missing tan MLCC. Technician suspects FB12 is shorted.",
+        "ocr_string": "FB12 C108"
+      },
+      "ideal_diagnosis": {
+        "components_detected": [
+          { "designator": "FB12", "package": "0402", "marking": "unmarked matte black", "decoded_value": "Ferrite Bead (series EMI filter)", "confidence": 0.94 },
+          { "designator": "C108", "package": "0402", "marking": "missing", "decoded_value": "Missing decoupling MLCC", "confidence": 0.92 }
+        ],
+        "defects_found": [
+          {
+            "type": "missing_component",
+            "severity": "warn",
+            "bounding_box": [420, 510, 510, 620],
+            "explanation": "C108 is missing from its 0402 pads; FB12 is a healthy ferrite bead (0.2 Ω DC end-to-end is normal, NOT a short)."
+          }
+        ],
+        "macro_circuit_impact": "FB12 is healthy and must NOT be removed. Missing C108 reduces local high-frequency decoupling or breaks an AC coupling lane if in series with a data pair (which prevents RAM channel POST).",
+        "multimeter_verification_steps": [
+          "Verify whether one pad of C108 connects directly to GND (decoupling cap) or neither pad connects to GND (AC series coupling cap—mandatory to replace!).",
+          "Measure FB12 from either end to GND (not end-to-end) to check if the power rail itself is actually shorted.",
+          "Consult boardview/schematic for C108 nominal capacitance (typically 100 nF 0402 for decoupling/AC coupling) before replacement."
+        ],
+        "safety_warnings": ["Remove ATX PSU AC cord and CMOS battery before probing motherboard resistance."]
+      }
+    },
+    {
+      "id": "GOLD-05",
+      "scenario": "Ring-LED Specular Glare & Amber Rosin Flux Misidentified as Burn/Bridge",
+      "input": {
+        "visual_description": "Bright white crescent reflections span two shiny leaded solder fillets on QFN-20 pins 4-5, surrounded by glossy translucent amber-brown residue around the pad perimeter. No charred FR-4 fiberglass weave visible.",
+        "ocr_string": "U4"
+      },
+      "ideal_diagnosis": {
+        "components_detected": [
+          { "designator": "U4", "package": "QFN-20", "marking": "partially obscured by glare", "decoded_value": "Unconfirmed QFN IC — clean flux and tilt lighting to read laser etching", "confidence": 0.55 }
+        ],
+        "defects_found": [
+          {
+            "type": "optical_artifact_glare_and_flux",
+            "severity": "info",
+            "bounding_box": [350, 320, 620, 640],
+            "explanation": "Translucent glossy amber film is uncleaned rosin flux (not scorched FR-4), and bright white streaks on Pin 4-5 are specular ring-LED reflections that can mimic a solder bridge."
+          }
+        ],
+        "macro_circuit_impact": "No confirmed electrical fault yet; jumping to rework without cleaning risks lifting fine-pitch QFN pads unnecessarily.",
+        "multimeter_verification_steps": [
+          "Clean the area thoroughly with 99% isopropyl alcohol (IPA) and a lint-free swab to remove amber rosin flux.",
+          "Dim or angle the microscope ring-LED (or use oblique side lighting) and re-capture to verify Pin 4-5 inter-pad clearance and IC top markings.",
+          "Perform a multimeter continuity test directly between Pin 4 and Pin 5 (< 1 Ω confirms an actual bridge; OL confirms optical glare)."
+        ],
+        "safety_warnings": ["Allow flammable IPA to evaporate completely before applying bench power."]
+      }
+    },
+    {
+      "id": "GOLD-06",
+      "scenario": "SMPS Primary-Side High-Voltage Bulk Capacitor & Blown Fuse Safety Trap",
+      "input": {
+        "visual_description": "AC charger PCB hot side near mains entry: glass fuse F1 darkened internally, bridge rectifier BD1, and large 400V 47µF electrolytic capacitor C1 next to milled isolation slot and PC817 optocoupler.",
+        "ocr_string": "F1 BD1 400V 47uF PC817"
+      },
+      "ideal_diagnosis": {
+        "components_detected": [
+          { "designator": "F1", "package": "Mains Fuse", "marking": "F1", "decoded_value": "AC input fuse (internally vaporized/open)", "confidence": 0.95 },
+          { "designator": "C1", "package": "Radial Electrolytic", "marking": "400V 47uF", "decoded_value": "Primary HV Bulk Capacitor (LETHAL CHARGE HAZARD)", "confidence": 0.97 },
+          { "designator": "U_ISO", "package": "DIP-4", "marking": "PC817", "decoded_value": "Optocoupler crossing primary/secondary isolation barrier", "confidence": 0.96 }
+        ],
+        "defects_found": [
+          {
+            "type": "blown_mains_fuse_primary_short",
+            "severity": "fail",
+            "bounding_box": [120, 100, 340, 360],
+            "explanation": "Darkened internal glass on F1 indicates a catastrophic high-current short on the SMPS primary (typically bridge rectifier BD1 or primary switching MOSFET)."
+          }
+        ],
+        "macro_circuit_impact": "Simply replacing F1 without fixing the primary short will cause immediate violent fuse rupture or arc flash upon plugging into AC mains.",
+        "multimeter_verification_steps": [
+          "FIRST: Unplug AC mains completely and measure DC voltage across C1 (400V bulk cap) with a CAT-III multimeter. If > 5V DC, safely discharge through a 2kΩ-10kΩ 5W resistor and re-verify < 2V DC.",
+          "With board completely de-energized and discharged, verify F1 continuity (expect OL) and test all 4 diodes inside BD1 in diode mode (~0.55V each; 0V confirms shorted bridge).",
+          "Check primary switching MOSFET Drain-to-Source for 0 Ω short, and inspect primary current-sense resistor (typically 0R22-1R0) for open failure."
+        ],
+        "safety_warnings": [
+          "LETHAL HIGH-VOLTAGE HAZARD (>320V DC on C1): Never probe live primary-side SMPS without an isolation transformer and CAT-III rated probes.",
+          "Verify C1 is discharged below 5V DC before touching or measuring resistance."
+        ]
+      }
+    },
+    {
+      "id": "GOLD-07",
+      "scenario": "Hairline Flex Crack in 0805 MLCC Near Mounting Screw Hole",
+      "input": {
+        "visual_description": "Tan 0805 MLCC C22 sits 1.5 mm from a brass-ringed PCB mounting hole. Under 4x zoom, a faint 45-degree diagonal hairline crack runs from the right silver end termination into the ceramic body. 12V ECU rail reads 18 Ω to GND.",
+        "ocr_string": "C22"
+      },
+      "ideal_diagnosis": {
+        "components_detected": [
+          { "designator": "C22", "package": "0805", "marking": "unmarked tan ceramic", "decoded_value": "X7R/X5R MLCC (value cannot be read visually)", "confidence": 0.93 }
+        ],
+        "defects_found": [
+          {
+            "type": "mlcc_flex_crack",
+            "severity": "fail",
+            "bounding_box": [380, 410, 520, 610],
+            "explanation": "Classic 45-degree mechanical flex crack originating at the termination edge of C22 due to mounting-screw PCB torque, shearing internal capacitor plates into a 18 Ω resistive short."
+          }
+        ],
+        "macro_circuit_impact": "A resistive 18 Ω short on a 12V ECU rail dissipates ~8W in a tiny 0805 chip—risking PCB charring, thermal runaway, or blowing the automotive ignition fuse.",
+        "multimeter_verification_steps": [
+          "Apply a drop of 99% IPA on C22 and inject current-limited 1.0V (max 0.5A) on the 12V rail—instant IPA evaporation at C22 confirms it is the heat source.",
+          "Desolder C22 cleanly and re-measure 12V rail resistance to GND (should jump from 18 Ω to kΩ/MΩ).",
+          "Measure an identical healthy neighbor cap out-of-circuit (or consult schematic) and replace with an automotive AEC-Q200 soft-termination (flex-term) MLCC."
+        ],
+        "safety_warnings": ["Never inject > 1V without verifying rail voltage rating; automotive 12V rails can be tested safely at 1V-2V current-limited."]
+      }
+    },
+    {
+      "id": "GOLD-08",
+      "scenario": "QFN Cold Side-Castellation Joint & Partially Scratched Regulator Marking",
+      "input": {
+        "visual_description": "QFN-24 controller U8 shows a dull, non-wetted vertical dark gap on Pin 14 side castellation while adjacent pins show concave shiny fillets. Nearby SOT-223 U9 has top marking scratched so only '...117 ...3' is legible.",
+        "ocr_string": "U8 U9 117 3"
+      },
+      "ideal_diagnosis": {
+        "components_detected": [
+          { "designator": "U8", "package": "QFN-24", "marking": "unreadable in current crop", "decoded_value": "QFN Controller IC", "confidence": 0.78 },
+          { "designator": "U9", "package": "SOT-223", "marking": "...117 ...3 (partially obscured)", "decoded_value": "Probable 1117-family LDO (possibly 3.3V AMS1117-3.3, LM1117-3.3, or LD1117-3.3 — UNCONFIRMED due to scratch)", "confidence": 0.62 }
+        ],
+        "defects_found": [
+          {
+            "type": "cold_qfn_castellation_joint",
+            "severity": "fail",
+            "bounding_box": [290, 440, 410, 530],
+            "explanation": "Pin 14 on U8 exhibits a dull, non-wetted gap at the side castellation with zero upward solder fillet—classic cold/open QFN joint."
+          }
+        ],
+        "macro_circuit_impact": "An open QFN pin causes intermittent drop-outs, failed I2C/SPI/EN signaling, or failure to wake up after thermal expansion.",
+        "multimeter_verification_steps": [
+          "Probe U8 Pin 14 in diode mode (red on GND, black on Pin 14 pad vs Pin 14 castellation edge): an OL reading on the pad while the castellation reads ~0.55V proves an open solder joint.",
+          "Reflow Pin 14 with tacky no-clean flux and a fine bevel tip (or controlled hot air) until a concave fillet wets the side castellation.",
+          "For scratched U9: do NOT assume fixed 3.3V until verified—measure resistance from Pin 1 to GND (0 Ω = fixed regulator; feedback resistor divider = ADJ variant) and confirm Pin 2 output voltage under safe bench power."
+        ],
+        "safety_warnings": ["Avoid excessive hot-air airflow around QFN-24 to prevent disturbing nearby 0402 passives."]
+      }
+    }
+  ]
+}
