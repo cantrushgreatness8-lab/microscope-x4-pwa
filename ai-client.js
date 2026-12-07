@@ -13,10 +13,11 @@
   const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
   const DEFAULT_MODELS = [
-    { id: 'gemini-4-neon', label: 'Gemini 4 Neon · Fast Board Vision' },
-    { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon · Deep ECU/Mobo Pro' },
+    { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen · Recommended (Free & Pro Credits)' },
+    { id: 'gemini-4-neon', label: 'Gemini 4 Neon · Fast Pro Vision (Paid / Credits)' },
+    { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon · Deep ECU/Mobo Pro (Paid / Credits)' },
     { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash · High-Speed Batch' },
-    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite · Ultra-Low Cost' },
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite · Ultra-Low Cost (Free & Paid)' },
   ];
 
   const BOARD_PROFILES = {
@@ -58,7 +59,7 @@
   function loadConfig() {
     const defaults = {
       apiKey: '',
-      modelId: 'gemini-4-neon',
+      modelId: 'gemini-4-hydrogen',
       boardProfile: 'ecu_abs',
       autoFreeze: true,
       showAiBoxes: true,
@@ -201,7 +202,7 @@
       throw new Error('OFFLINE');
     }
 
-    const cleanModel = (modelId || 'gemini-4-neon').replace(/^models\//, '');
+    const cleanModel = (modelId || 'gemini-4-hydrogen').replace(/^models\//, '');
     const url = `${API_BASE}/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
 
     const generationConfig = { temperature };

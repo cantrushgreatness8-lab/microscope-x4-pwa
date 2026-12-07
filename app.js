@@ -52,6 +52,8 @@
     zoom: 1.0,
     panX: 0,
     panY: 0,
+    viewFitMode: 'auto', // 'auto' | 'fill' | 'fit'
+    frameRevision: 0,
 
     // Tool Mode
     mode: 'pan', // 'pan' | 'caliper' | 'calibrate' | 'ai'
@@ -134,6 +136,8 @@
     torchBtnLabel: document.getElementById('torchBtnLabel'),
     freezeBtn: document.getElementById('freezeBtn'),
     freezeBtnLabel: document.getElementById('freezeBtnLabel'),
+    viewFitBtn: document.getElementById('viewFitBtn'),
+    viewFitLabel: document.getElementById('viewFitLabel'),
     resetViewBtn: document.getElementById('resetViewBtn'),
 
     cameraOverlay: document.getElementById('cameraOverlay'),
@@ -424,17 +428,46 @@
     dom.hudRes.textContent = `${width}×${height}`;
     updateCalibrationUI();
     updateCaliperUI();
+    updateViewFitUI();
   }
 
   // =========================================================================
   // Coordinate Space Math (SPEC §3)
   // =========================================================================
+  function isUsingFillMode(
+    vw = state.viewportWidth,
+    vh = state.viewportHeight,
+    sw = state.sourceWidth,
+    sh = state.sourceHeight
+  ) {
+    if (state.viewFitMode === 'fill') return true;
+    if (state.viewFitMode === 'fit') return false;
+    // Auto-fill when a portrait camera stream (e.g., phone 1080x1920) is shown
+    // in a noticeably wider stage, eliminating oversized black pillarboxes.
+    if (!state.demoMode && sh > sw && vw > 0 && vh > 0) {
+      return vw / vh > (sw / sh) * 1.15;
+    }
+    return false;
+  }
+
+  function updateViewFitUI() {
+    if (!dom.viewFitBtn || !dom.viewFitLabel) return;
+    const filling = isUsingFillMode();
+    dom.viewFitBtn.classList.toggle('active', filling);
+    dom.viewFitBtn.setAttribute('aria-pressed', String(filling));
+    dom.viewFitLabel.textContent = filling ? 'Fill' : 'Fit';
+    dom.viewFitBtn.title = filling
+      ? 'Viewport Fill active — tap to Fit full frame'
+      : 'Viewport Fit active — tap to Fill edge-to-edge';
+  }
+
   function getTransform() {
     const vw = state.viewportWidth || 1;
     const vh = state.viewportHeight || 1;
     const sw = state.sourceWidth || 1280;
     const sh = state.sourceHeight || 720;
-    const baseScale = Math.min(vw / sw, vh / sh);
+    const useFill = isUsingFillMode(vw, vh, sw, sh);
+    const baseScale = useFill ? Math.max(vw / sw, vh / sh) : Math.min(vw / sw, vh / sh);
     const scale = baseScale * state.zoom;
     return { vw, vh, sw, sh, baseScale, scale };
   }
@@ -630,6 +663,9 @@
         }
       });
       state.stream = null;
+    }
+    if (lastProcessedFrame === dom.video) {
+      lastProcessedFrame = null;
     }
     dom.video.srcObject = null;
   }
@@ -877,6 +913,7 @@
     updateSourceDimensions(res.width, res.height);
     setFrozen(false);
     setStatus('demo', 'TEST SLIDE');
+    updateViewFitUI();
     demoCacheKey = '';
     showToast(`Test Slide active (${res.width}×${res.height} · true pitch ${res.width === 1280 ? '120' : '60'} px/mm)`);
   }
@@ -1093,6 +1130,7 @@
     c.textAlign = 'left';
     c.font = `700 ${Math.round(ppm * 0.19)}px ui-monospace, monospace`;
     c.fillText('mm', rulerX0 + rulerW + ppm * 0.1, rulerY + rulerH * 0.58);
+    state.frameRevision++;
   }
 
   function drawEnigPad(c, x, y, w, h) {
@@ -1120,20 +1158,28 @@
 
     if (state.demoMode) {
       renderDemoSlideToBuffer();
-      sourceCtx.drawImage(demoCacheCanvas, 0, 0, w, h);
-      return sourceCanvas;
+      return demoCacheCanvas;
     }
 
     if (state.status === 'live' && dom.video.readyState >= 2 && dom.video.videoWidth > 0) {
       if (dom.video.videoWidth !== w || dom.video.videoHeight !== h) {
         updateSourceDimensions(dom.video.videoWidth, dom.video.videoHeight);
       }
-      sourceCtx.drawImage(dom.video, 0, 0, state.sourceWidth, state.sourceHeight);
-      return sourceCanvas;
+      return dom.video;
     }
 
     return null;
   }
+
+  const lastFilterMeta = {
+    frame: null,
+    videoTime: -1,
+    filter: '',
+    gain: 0,
+    w: 0,
+    h: 0,
+    revision: -1,
+  };
 
   function applyFilter(rawFrame) {
     if (!rawFrame) return null;
@@ -1141,6 +1187,19 @@
 
     const w = state.sourceWidth;
     const h = state.sourceHeight;
+    const vidTime = rawFrame instanceof HTMLVideoElement ? rawFrame.currentTime : -1;
+    if (
+      lastFilterMeta.frame === rawFrame &&
+      lastFilterMeta.videoTime === vidTime &&
+      lastFilterMeta.filter === state.filter &&
+      lastFilterMeta.gain === state.edgeGain &&
+      lastFilterMeta.w === w &&
+      lastFilterMeta.h === h &&
+      lastFilterMeta.revision === state.frameRevision
+    ) {
+      return filterCanvas;
+    }
+
     filterCtx.drawImage(rawFrame, 0, 0, w, h);
     const imgData = filterCtx.getImageData(0, 0, w, h);
     const data = imgData.data;
@@ -1158,6 +1217,15 @@
         data[i + 3] = 255;
       }
       filterCtx.putImageData(imgData, 0, 0);
+      Object.assign(lastFilterMeta, {
+        frame: rawFrame,
+        videoTime: vidTime,
+        filter: state.filter,
+        gain: state.edgeGain,
+        w,
+        h,
+        revision: state.frameRevision,
+      });
       return filterCanvas;
     }
 
@@ -1218,6 +1286,15 @@
       }
 
       filterCtx.putImageData(imgData, 0, 0);
+      Object.assign(lastFilterMeta, {
+        frame: rawFrame,
+        videoTime: vidTime,
+        filter: state.filter,
+        gain: state.edgeGain,
+        w,
+        h,
+        revision: state.frameRevision,
+      });
       return filterCanvas;
     }
 
@@ -1231,13 +1308,19 @@
     const { vw, vh, sw, sh, scale } = transform;
     const includeInteractiveLoupe = Boolean(options.includeLoupe);
     const includeCalibrationOverlay = Boolean(options.includeCalibration);
+    const drawableFrame =
+      processedFrame &&
+      (!(processedFrame instanceof HTMLVideoElement) ||
+        (processedFrame.readyState >= 2 && processedFrame.videoWidth > 0))
+        ? processedFrame
+        : null;
 
     // Clear stage
     targetCtx.fillStyle = '#070708';
     targetCtx.fillRect(0, 0, vw, vh);
 
     // Draw live / filtered source image
-    if (processedFrame) {
+    if (drawableFrame) {
       const drawW = sw * scale;
       const drawH = sh * scale;
       const drawX = vw / 2 + state.panX - drawW / 2;
@@ -1245,7 +1328,7 @@
 
       targetCtx.imageSmoothingEnabled = state.zoom < 4.5;
       targetCtx.imageSmoothingQuality = 'high';
-      targetCtx.drawImage(processedFrame, drawX, drawY, drawW, drawH);
+      targetCtx.drawImage(drawableFrame, drawX, drawY, drawW, drawH);
     }
 
     // 1. Millimeter Grid Overlay
@@ -1305,11 +1388,11 @@
     // 7. Auto 4x Precision Optical Loupe while dragging any pin
     if (
       includeInteractiveLoupe &&
-      processedFrame &&
+      drawableFrame &&
       state.dragTarget &&
       typeof state.dragTarget === 'object'
     ) {
-      drawDragLoupe(targetCtx, transform, processedFrame);
+      drawDragLoupe(targetCtx, transform, drawableFrame);
     }
   }
 
@@ -1593,7 +1676,7 @@
     };
   }
 
-  function drawPinReticle(c, x, y, color, tag, isActive) {
+  function drawPinReticle(c, x, y, color, tag, isActive, tagSide = 'right', viewportW = 0) {
     c.save();
     // Outer shadow halo
     c.strokeStyle = 'rgba(0, 0, 0, 0.85)';
@@ -1629,17 +1712,23 @@
     c.arc(x, y, 1.8, 0, Math.PI * 2);
     c.fill();
 
-    // Small tag pill above pin
+    // Small tag pill beside pin (pointing outward away from segment center)
     if (tag) {
       c.font = '700 10px ui-monospace, monospace';
       const tw = c.measureText(tag).width;
-      const bx = x + 13;
-      const by = y - 24;
+      const tagW = tw + 8;
+      const bx =
+        tagSide === 'left'
+          ? Math.max(6, x - tagW - 13)
+          : viewportW
+            ? Math.min(viewportW - tagW - 6, x + 13)
+            : x + 13;
+      const by = Math.max(42, y - 24);
       c.fillStyle = 'rgba(13, 13, 15, 0.9)';
       c.strokeStyle = color;
       c.lineWidth = 1;
-      c.fillRect(bx, by, tw + 8, 16);
-      c.strokeRect(bx, by, tw + 8, 16);
+      c.fillRect(bx, by, tagW, 16);
+      c.strokeRect(bx, by, tagW, 16);
       c.fillStyle = color;
       c.textAlign = 'left';
       c.textBaseline = 'middle';
@@ -1685,16 +1774,19 @@
     c.lineTo(v2.x + perpX, v2.y + perpY);
     c.stroke();
 
-    drawPinReticle(c, v1.x, v1.y, opts.color, opts.isActive ? 'P1' : '', opts.isActive);
-    drawPinReticle(c, v2.x, v2.y, opts.color, opts.isActive ? 'P2' : '', opts.isActive);
+    const p1Side = v1.x <= v2.x ? 'left' : 'right';
+    const p2Side = p1Side === 'left' ? 'right' : 'left';
+    drawPinReticle(c, v1.x, v1.y, opts.color, opts.isActive ? 'P1' : '', opts.isActive, p1Side, t.vw);
+    drawPinReticle(c, v2.x, v2.y, opts.color, opts.isActive ? 'P2' : '', opts.isActive, p2Side, t.vw);
 
-    // Midpoint dimension callout pill
-    const mx = (v1.x + v2.x) / 2;
-    const my = (v1.y + v2.y) / 2 - 18;
+    // Midpoint dimension callout pill (offset cleanly away from pin labels)
     c.font = '700 12px ui-monospace, monospace';
     const tw = c.measureText(label).width;
     const pillW = tw + 14;
     const pillH = 22;
+    const mx = (v1.x + v2.x) / 2;
+    const rawMy = (v1.y + v2.y) / 2;
+    const my = rawMy - 34 - pillH / 2 >= 46 ? rawMy - 34 : rawMy + 30;
     const px = Math.max(8, Math.min(t.vw - pillW - 8, mx - pillW / 2));
     const py = Math.max(46, Math.min(t.vh - pillH - 36, my - pillH / 2));
 
@@ -1739,16 +1831,19 @@
     c.stroke();
     c.setLineDash([]);
 
-    drawPinReticle(c, vA.x, vA.y, '#22D3EE', 'CAL A', true);
-    drawPinReticle(c, vB.x, vB.y, '#22D3EE', 'CAL B', true);
+    const aSide = vA.x <= vB.x ? 'left' : 'right';
+    const bSide = aSide === 'left' ? 'right' : 'left';
+    drawPinReticle(c, vA.x, vA.y, '#22D3EE', 'CAL A', true, aSide, t.vw);
+    drawPinReticle(c, vB.x, vB.y, '#22D3EE', 'CAL B', true, bSide, t.vw);
 
-    const mx = (vA.x + vB.x) / 2;
-    const my = (vA.y + vB.y) / 2 - 20;
     const label = `REF ${distPx.toFixed(1)} px`;
     c.font = '700 12px ui-monospace, monospace';
     const tw = c.measureText(label).width;
     const pillW = tw + 14;
     const pillH = 22;
+    const mx = (vA.x + vB.x) / 2;
+    const rawMy = (vA.y + vB.y) / 2;
+    const my = rawMy - 34 - pillH / 2 >= 46 ? rawMy - 34 : rawMy + 30;
     const px = Math.max(8, Math.min(t.vw - pillW - 8, mx - pillW / 2));
     const py = Math.max(46, Math.min(t.vh - pillH - 36, my - pillH / 2));
 
@@ -2178,7 +2273,10 @@
 
       const ratioX = outW / Math.max(1, state.viewportWidth);
       const ratioY = outH / Math.max(1, state.viewportHeight);
-      const baseScale = Math.min(outW / state.sourceWidth, outH / state.sourceHeight);
+      const useFill = isUsingFillMode(outW, outH, state.sourceWidth, state.sourceHeight);
+      const baseScale = useFill
+        ? Math.max(outW / state.sourceWidth, outH / state.sourceHeight)
+        : Math.min(outW / state.sourceWidth, outH / state.sourceHeight);
       const exportTransform = {
         vw: outW,
         vh: outH,
@@ -2591,10 +2689,12 @@
     }
 
     // Constitution Rule 9: Browser Laplacian sharpness gate (saves Gemini API credits on blurry frames)
-    if (window.MicroScopeBrain && sourceCanvas.width > 0) {
+    const sharpFrame = acquireActiveFrame() || lastProcessedFrame;
+    if (window.MicroScopeBrain && sharpFrame && sourceCanvas.width > 0) {
+      sourceCtx.drawImage(sharpFrame, 0, 0, state.sourceWidth, state.sourceHeight);
       const sharpScore = window.MicroScopeBrain.computeCanvasSharpness(sourceCanvas);
       if (sharpScore < 20) {
-        showToast(`Frame too blurry (${sharpScore}) — refocus Model X4 lens before scanning`);
+        showToast(`Frame too blurry (${sharpScore}) — refocus lens before scanning`);
         return;
       }
     }
@@ -3105,6 +3205,7 @@
       const frame = acquireActiveFrame();
       if (frame) {
         freezeCtx.drawImage(frame, 0, 0, state.sourceWidth, state.sourceHeight);
+        state.frameRevision++;
       }
     }
     state.frozen = frozen;
@@ -3159,6 +3260,7 @@
     dom.canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     clampPan();
+    updateViewFitUI();
   }
 
   // =========================================================================
@@ -3254,6 +3356,16 @@
       setFrozen(!state.frozen);
       showToast(state.frozen ? 'Frame frozen for precision measurement' : 'Live feed resumed');
     });
+
+    if (dom.viewFitBtn) {
+      dom.viewFitBtn.addEventListener('click', () => {
+        const nextMode = isUsingFillMode() ? 'fit' : 'fill';
+        state.viewFitMode = nextMode;
+        clampPan();
+        updateViewFitUI();
+        showToast(nextMode === 'fill' ? 'Viewport Fill (edge-to-edge)' : 'Viewport Fit (full sensor frame)');
+      });
+    }
 
     dom.resetViewBtn.addEventListener('click', () => {
       resetView();
@@ -3406,7 +3518,7 @@
 
     dom.saveAiSettingsBtn.addEventListener('click', () => {
       state.aiConfig.apiKey = dom.aiApiKeyInput.value.trim();
-      state.aiConfig.modelId = dom.aiModelSelect.value || 'gemini-4-neon';
+      state.aiConfig.modelId = dom.aiModelSelect.value || 'gemini-4-hydrogen';
       state.aiConfig.autoFreeze = dom.aiAutoFreezeCheck.checked;
       saveAiConfig();
       closeAiSettingsModal();
@@ -3722,7 +3834,7 @@
     loadStorage();
     state.aiConfig = window.MicroScopeAI ? window.MicroScopeAI.loadConfig() : {
       apiKey: '',
-      modelId: 'gemini-4-neon',
+      modelId: 'gemini-4-hydrogen',
       boardProfile: 'ecu_abs',
       autoFreeze: true,
       showAiBoxes: true,
@@ -3769,6 +3881,7 @@
 
     bindEvents();
     syncCanvasSize();
+    updateViewFitUI();
     updateZoomUI();
     setMode('pan');
     await refreshInspectionStore();

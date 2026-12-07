@@ -56,6 +56,7 @@ body {
   margin: 0;
   padding: 0;
   width: 100%;
+  max-width: 100%;
   height: 100%;
   overflow: hidden;
   background-color: var(--bg-chassis);
@@ -1247,7 +1248,19 @@ body {
   .topbar-camera {
     order: 3;
     flex: 1 0 100%;
-    justify-content: space-between;
+    max-width: 100%;
+    justify-content: flex-start;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .topbar-camera::-webkit-scrollbar {
+    display: none;
+  }
+
+  .topbar-camera > * {
+    flex-shrink: 0;
   }
 
   .camera-select-wrap {
@@ -1261,13 +1274,20 @@ body {
 
   .stage {
     flex: 1 1 56%;
-    min-height: 40vh;
+    min-height: 36dvh;
+  }
+
+  .dock-collapsed .stage {
+    flex: 1 1 100%;
+    min-height: 0;
   }
 
   .dock {
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     width: 100%;
-    max-height: 46vh;
+    max-height: 45dvh;
+    min-height: 0;
+    overflow: hidden;
     border-left: none;
     border-top: 1px solid var(--border-hairline);
   }
@@ -1304,29 +1324,195 @@ body {
   }
 }
 
-/* Narrow phone portrait fallback */
+/* Narrow phone portrait fallback (e.g. iPhone 14 Pro Max) */
 @media (max-width: 560px) {
+  .topbar {
+    padding: 5px 8px;
+    gap: 5px;
+    min-height: 0;
+  }
+
+  .topbar-brand {
+    gap: 5px;
+  }
+
+  .brand-mark {
+    width: 26px;
+    height: 26px;
+  }
+
+  .brand-title {
+    font-size: 13px;
+  }
+
   .brand-sub {
     display: none;
   }
 
+  .status-badge {
+    height: 24px;
+    padding: 0 7px;
+    font-size: 10px;
+    gap: 5px;
+  }
+
+  .topbar-meta {
+    gap: 4px;
+  }
+
+  .ai-pill,
+  .cal-pill {
+    height: 30px;
+    padding: 0 7px;
+    font-size: 10.5px;
+    gap: 4px;
+  }
+
+  .cal-pill-key {
+    display: none;
+  }
+
+  .topbar-meta .icon-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .topbar-camera {
+    gap: 5px;
+    padding-bottom: 1px;
+  }
+
+  .topbar-camera .segmented-compact {
+    height: 30px;
+  }
+
+  .topbar-camera .segmented-compact .seg-btn {
+    min-height: 24px;
+    padding: 0 7px;
+    font-size: 10.5px;
+  }
+
+  .topbar-camera .camera-select-wrap {
+    flex: 1 0 135px;
+    max-width: 170px;
+    min-width: 120px;
+  }
+
+  .topbar-camera .select-input {
+    height: 30px;
+    font-size: 11.5px;
+    padding: 0 22px 0 8px;
+    background-position: calc(100% - 11px) 12px, calc(100% - 6px) 12px;
+  }
+
+  .topbar-camera .icon-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .topbar-camera .pill-toggle {
+    height: 30px;
+    padding: 0 8px;
+    font-size: 10.5px;
+  }
+
+  .hud-top-left {
+    top: 8px;
+    left: 8px;
+    gap: 4px;
+    max-width: calc(100% - 224px);
+  }
+
+  .hud-chip {
+    padding: 2px 6px;
+    font-size: 10px;
+  }
+
+  .hud-top-right {
+    top: 8px;
+    right: 8px;
+    gap: 4px;
+  }
+
+  .hud-action-btn {
+    height: 30px;
+    padding: 0 7px;
+    font-size: 11px;
+    gap: 4px;
+  }
+
+  .hud-action-btn svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .stage {
+    flex: 1 1 56%;
+    min-height: 210px;
+  }
+
+  .camera-overlay {
+    padding: 10px;
+    overflow-y: auto;
+  }
+
+  .overlay-card {
+    padding: 16px 14px;
+  }
+
   .dock {
-    max-height: 48vh;
+    flex: 0 1 44%;
+    max-height: 44dvh;
+    min-height: 0;
+    overflow: hidden;
   }
 
   .dock-scroll {
     grid-template-columns: 1fr;
+    padding: 8px;
+    gap: 8px;
+    min-height: 0;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .panel-section {
+    padding: 8px 9px;
+    gap: 7px;
   }
 
   .dock-footer {
-    flex-direction: column;
-    align-items: stretch;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
+    padding: 7px 9px;
+  }
+
+  .dock-footer .burnin-row {
+    flex: 0 0 auto;
+    gap: 7px;
+  }
+
+  .dock-footer .burnin-title {
+    font-size: 11.5px;
+  }
+
+  .dock-footer .burnin-sub {
+    display: none;
   }
 
   .dock-footer .btn-capture {
-    flex: 0 0 auto;
-    width: 100%;
+    flex: 1 1 auto;
+    width: auto;
+    height: 40px;
+    font-size: 12.5px;
+  }
+
+  .modal-card .text-input,
+  .modal-card .select-input,
+  .dock .text-input,
+  .dock .num-input {
+    font-size: 16px;
   }
 }
 

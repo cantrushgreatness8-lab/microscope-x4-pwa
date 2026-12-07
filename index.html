@@ -125,6 +125,10 @@
             <span id="freezeBtnLabel">Freeze</span>
           </button>
 
+          <button type="button" id="viewFitBtn" class="hud-action-btn" title="Toggle Fit / Fill viewport framing" aria-pressed="false">
+            <span id="viewFitLabel">Fit</span>
+          </button>
+
           <button type="button" id="resetViewBtn" class="hud-action-btn" title="Reset Zoom &amp; Pan (0)">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
@@ -290,7 +294,7 @@
               <div id="aiResultsWrap" class="ai-results hidden">
                 <div class="ai-verdict-bar">
                   <span id="aiVerdictBadge" class="sev-badge sev-info mono">INFO</span>
-                  <span id="aiModelTag" class="mono ai-model-tag">gemini-4-neon</span>
+                  <span id="aiModelTag" class="mono ai-model-tag">gemini-4-hydrogen</span>
                 </div>
                 <p id="aiSummaryText" class="ai-summary"></p>
                 <div id="aiFindingsList" class="ai-findings-list" aria-label="AI Detections"></div>
@@ -515,11 +519,12 @@
       </header>
       <div class="modal-body">
         <div class="info-callout">
-          <strong>Using Your Google AI Pro Plan:</strong>
+          <strong>Using Google AI Studio / Google AI Pro:</strong>
           <ol class="setup-steps">
-            <li>Open <code>aistudio.google.com</code> signed into your Google AI Pro account.</li>
-            <li>Click <strong>Claim monthly credits</strong> in the left menu to activate your included Gemini API credits.</li>
-            <li>Create an API key and paste it below (stored only in this tablet's <code>localStorage</code>).</li>
+            <li>Open <code>aistudio.google.com</code> signed into your Google account.</li>
+            <li>Go to <strong>API keys</strong> and copy your key (works immediately on Free tier with <code>Gemini 4 Hydrogen</code>).</li>
+            <li>Optional (Google AI Pro primary subscriber): click <strong>Claim monthly credits</strong> in the left menu to activate your $10/mo Developer Program credits for paid models (<code>Gemini 4 Neon</code> / <code>Carbon</code>).</li>
+            <li>Paste your API key below (stored only in this device's <code>localStorage</code>).</li>
           </ol>
         </div>
 
