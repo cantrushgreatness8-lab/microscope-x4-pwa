@@ -47,6 +47,7 @@
     recognition.continuous = false;
 
     let finalTranscript = '';
+    let hadError = false;
 
     recognition.onstart = () => {
       isListening = true;
@@ -68,6 +69,9 @@
 
     recognition.onerror = (event) => {
       isListening = false;
+      if (event.error !== 'no-speech') {
+        hadError = true;
+      }
       if (onStateChange) onStateChange(false);
       if (event.error === 'no-speech') {
         if (onNoSpeech) onNoSpeech();
@@ -80,13 +84,13 @@
 
     recognition.onend = () => {
       isListening = false;
-      if (onStateChange) onStateChange(false);
       const cleaned = finalTranscript.trim();
       if (cleaned && onFinal) {
         onFinal(cleaned);
-      } else if (!cleaned && onNoSpeech) {
+      } else if (!cleaned && !hadError && onNoSpeech) {
         onNoSpeech();
       }
+      if (onStateChange) onStateChange(false);
     };
 
     try {

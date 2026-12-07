@@ -2980,25 +2980,6 @@
     return luma;
   }
 
-  function hasCopilotSceneChanged(commit = true) {
-    const luma = sampleCopilotThumbLuma();
-    if (!luma) return false;
-    const prev = state.copilot.lastThumbLuma;
-    if (!prev) {
-      if (commit) state.copilot.lastThumbLuma = luma;
-      return true;
-    }
-    let diffCount = 0;
-    for (let i = 0; i < luma.length; i++) {
-      if (Math.abs(luma[i] - prev[i]) > 18) diffCount++;
-    }
-    const changed = diffCount / luma.length >= 0.045;
-    if (changed && commit) {
-      state.copilot.lastThumbLuma = luma;
-    }
-    return changed;
-  }
-
   async function buildCopilotJpegBlob({ checkSharpness = false } = {}) {
     const rawFrame = acquireActiveFrame() || lastProcessedFrame;
     if (!rawFrame) return { blob: null, sharpness: 999 };
@@ -3327,14 +3308,14 @@
     // Wake-word filter in Wake mode ($0 when ignored)
     let questionText = text;
     if (state.aiConfig && state.aiConfig.copilotTriggerMode === 'wake' && !wasManualTalk) {
-      const wakeRe = /\b(?:hey scope|scope|copilot|assistant)\b/i;
+      const wakeRe = /\b(?:hey scope|hey lab|scope|copilot|assistant|check|inspect|look|solder|bridge|bridged|pin|chip|pad|short|value|resistor|cap|capacitor|diode|polarity|clean|good|okay)\b/i;
       if (!wakeRe.test(text)) {
         state.copilot.phase = 'listening';
         updateCopilotUI();
         scheduleCopilotListen(260);
         return;
       }
-      const stripped = text.replace(/^(?:.*?\b(?:hey scope|scope|copilot|assistant)\b[\s,:-]*)/i, '').trim();
+      const stripped = text.replace(/^(?:.*?\b(?:hey scope|hey lab|scope|copilot|assistant)\b[\s,:-]*)/i, '').trim();
       questionText = stripped || 'Check what is under the microscope right now and answer briefly.';
     }
 
@@ -3393,28 +3374,54 @@
       }
     }
 
-    const { blob: imageBlob, sharpness } = await buildCopilotJpegBlob({ checkSharpness: isWatchCheck });
-    if (!imageBlob) {
-      if (!isWatchCheck) showToast('No active camera frame');
-      return;
-    }
-    if (isWatchCheck && sharpness < 20) {
-      return; // Skip blurry frame during Watch -> $0
-    }
-    if (isWatchCheck && candThumb) {
-      state.copilot.lastThumbLuma = candThumb;
-    }
-
     const turnGen = state.copilot.sessionGen;
     clearTimeout(state.copilot.restartTimer);
     state.copilot.restartTimer = null;
-    if (window.MicroScopeVoice) {
-      window.MicroScopeVoice.stopListening();
+    state.copilot.busy = true;
+
+    if (!isWatchCheck) {
+      if (window.MicroScopeVoice) {
+        window.MicroScopeVoice.stopListening();
+      }
+      state.copilot.phase = 'thinking';
+      updateCopilotUI();
     }
 
-    state.copilot.busy = true;
-    state.copilot.phase = 'thinking';
-    updateCopilotUI();
+    let frameCap;
+    try {
+      frameCap = await buildCopilotJpegBlob({ checkSharpness: isWatchCheck });
+    } catch {
+      frameCap = { blob: null, sharpness: 0 };
+    }
+    const { blob: imageBlob, sharpness } = frameCap || {};
+    if (!imageBlob) {
+      state.copilot.busy = false;
+      if (!isWatchCheck) {
+        showToast('No active camera frame');
+        if (state.copilot.active && turnGen === state.copilot.sessionGen) {
+          state.copilot.phase = state.copilot.micBlocked ? 'tap_only' : 'listening';
+          scheduleCopilotListen(320);
+        } else {
+          state.copilot.phase = 'idle';
+        }
+        updateCopilotUI();
+      }
+      return;
+    }
+    if (isWatchCheck && sharpness < 20) {
+      state.copilot.busy = false;
+      return; // Skip blurry frame during Watch -> $0 without disturbing listening
+    }
+    if (isWatchCheck) {
+      if (candThumb) {
+        state.copilot.lastThumbLuma = candThumb;
+      }
+      if (window.MicroScopeVoice) {
+        window.MicroScopeVoice.stopListening();
+      }
+      state.copilot.phase = 'thinking';
+      updateCopilotUI();
+    }
 
     try {
       const res = await window.MicroScopeAI.askSolderCopilot({
@@ -3487,6 +3494,7 @@
                 updateCopilotUI();
                 scheduleCopilotListen(320);
               } else {
+                state.copilot.phase = 'idle';
                 updateCopilotUI();
               }
             },
@@ -3495,6 +3503,9 @@
           state.copilot.phase = state.copilot.micBlocked ? 'tap_only' : 'listening';
           updateCopilotUI();
           scheduleCopilotListen(320);
+        } else {
+          state.copilot.phase = 'idle';
+          updateCopilotUI();
         }
       } else {
         // Watch saw OK — keep quiet and resume listening without interrupting solder work
@@ -4189,7 +4200,7 @@
       state.aiConfig.copilotTriggerMode = mode;
       saveAiConfig();
       updateCopilotUI();
-      showToast(mode === 'wake' ? 'Copilot Trigger: Wake Word ("Hey Scope" / "Copilot")' : 'Copilot Trigger: Any Speech');
+      showToast(mode === 'wake' ? 'Copilot Trigger: Wake Word ("Check…", "Hey Scope", "Hey Lab", or solder terms)' : 'Copilot Trigger: Any Speech');
     };
     const setCopilotWatchSec = (sec) => {
       state.aiConfig.copilotWatchSec = sec;
@@ -4226,12 +4237,18 @@
     if (dom.stageCopilotTalkBtn) {
       dom.stageCopilotTalkBtn.addEventListener('click', () => {
         if (window.MicroScopeVoice) {
-          window.MicroScopeVoice.primeTts('');
           window.MicroScopeVoice.stopSpeaking();
+          window.MicroScopeVoice.primeTts('');
         }
         if (!state.copilot.active) {
           state.copilot.manualTalk = true;
           startCopilot({ prime: false });
+          return;
+        }
+        if (window.MicroScopeVoice && window.MicroScopeVoice.isListeningNow()) {
+          state.copilot.manualTalk = true;
+          resetCopilotIdleTimer();
+          showToast('Listening — speak your question');
           return;
         }
         state.copilot.manualTalk = true;
