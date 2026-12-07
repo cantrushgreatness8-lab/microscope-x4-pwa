@@ -380,7 +380,7 @@
       detections: Array.isArray(result.detections) ? result.detections.map((d) => ({ ...d })) : [],
     };
 
-    const ctxText = `${context?.boardTag || ''} ${context?.boardProfile || ''} ${out.boardSummary || ''}`.toLowerCase();
+    const ctxText = `${context?.boardTag || ''} ${context?.boardProfile || ''} ${out.detectedBoardType || ''} ${out.detectedProfile || ''} ${out.boardSummary || ''}`.toLowerCase();
 
     // Rule 6: Strip hallucinated capacitance from unmarked MLCCs
     out.detections.forEach((d) => {
@@ -399,7 +399,7 @@
           'SAFETY FIRST: Unplug mains/battery and verify HV bulk caps are discharged below 5V DC with a CAT-III meter before probing.'
         );
       }
-    } else if (context?.boardProfile === 'ecu_abs' || /(abs|nmax|ecu)/.test(ctxText)) {
+    } else if (context?.boardProfile === 'ecu_abs' || out.detectedProfile === 'ecu_abs' || /(abs|nmax|ecu)/.test(ctxText)) {
       if (!out.repairSteps.some((s) => /conformal|oem|bench/i.test(s))) {
         out.repairSteps.push(
           'Automotive ABS/ECU Check: Verify against OEM specs, reapply conformal coating after rework, and bench-test before vehicle install.'

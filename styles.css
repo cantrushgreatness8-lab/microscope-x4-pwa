@@ -1623,6 +1623,11 @@ body {
   font-size: 11px;
 }
 
+.segmented-mini.segmented-4 .seg-btn {
+  padding: 0 3px;
+  font-size: 10.5px;
+}
+
 .tool-card-ai {
   border-color: var(--accent-border);
 }
@@ -1777,6 +1782,17 @@ body {
   background: rgba(56, 189, 248, 0.16);
   color: #BAE6FD;
   border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+.ai-detected-board {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cal-cyan);
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: var(--cal-cyan-soft);
+  border: 1px solid var(--cal-cyan-border);
+  align-self: flex-start;
 }
 
 .ai-summary {

@@ -21,6 +21,16 @@
   ];
 
   const BOARD_PROFILES = {
+    auto: {
+      id: 'auto',
+      shortLabel: 'AI Auto',
+      name: 'Auto-Detect PCB / Electronic Module (identify board type automatically from visual features)',
+      checklist: [
+        'First identify what type of circuit board/module this is from visible ICs, silkscreen, connectors, coating, and layout (e.g., Automotive ECU/ABS, PC Motherboard/RAM/GPU, Power Supply/SMPS, Sensor/Breakout Module, Battery Charger/BMS, or General SMD PCB).',
+        'Apply the matching repair checklist: IPC-A-610 solder fillet quality, solder bridges, cold or circumferential cracked solder joints, knocked-off/tombstoned SMD parts, lifted pads, burnt traces/ICs, moisture/green corrosion, blown fuses/TVS diodes, and component polarity.',
+        'Decode clearly legible IC and SMD resistor/diode markings without guessing obscured text.',
+      ].join(' '),
+    },
     ecu_abs: {
       id: 'ecu_abs',
       shortLabel: 'ECU / ABS',
@@ -60,23 +70,34 @@
     const defaults = {
       apiKey: '',
       modelId: 'gemini-4-hydrogen',
-      boardProfile: 'ecu_abs',
+      boardProfile: 'auto',
       autoFreeze: true,
       showAiBoxes: true,
-      boardTag: 'NMAX-ABS-01',
+      boardTag: '',
       stageTag: 'PRE-REWORK',
       ttsEnabled: false,
       customModels: [],
+      autoProfileMigrated: true,
     };
     try {
       const raw = localStorage.getItem(AI_CONFIG_KEY);
       if (!raw) return defaults;
       const parsed = JSON.parse(raw);
-      return {
+      const merged = {
         ...defaults,
         ...parsed,
         boardProfile: BOARD_PROFILES[parsed.boardProfile] ? parsed.boardProfile : defaults.boardProfile,
       };
+      if (!parsed.autoProfileMigrated) {
+        if (merged.boardTag === 'NMAX-ABS-01') merged.boardTag = '';
+        if (merged.boardProfile === 'ecu_abs') merged.boardProfile = 'auto';
+        if (merged.modelId === 'gemini-4-neon' && !String(merged.apiKey || '').trim()) {
+          merged.modelId = 'gemini-4-hydrogen';
+        }
+        merged.autoProfileMigrated = true;
+        saveConfig(merged);
+      }
+      return merged;
     } catch {
       return defaults;
     }
@@ -104,7 +125,7 @@
   }
 
   function buildTelemetryContext(context) {
-    const profile = BOARD_PROFILES[context.boardProfile] || BOARD_PROFILES.ecu_abs;
+    const profile = BOARD_PROFILES[context.boardProfile] || BOARD_PROFILES.auto;
     const calLine = context.pxPerMm
       ? `Calibrated optical scale: ${context.pxPerMm.toFixed(2)} px/mm (field of view ${(context.sourceWidth / context.pxPerMm).toFixed(2)} mm × ${(context.sourceHeight / context.pxPerMm).toFixed(2)} mm).`
       : 'Optical scale: UNCALIBRATED (estimate package sizes from standard IPC/JEDEC proportions if visible).';
@@ -113,9 +134,18 @@
         ? `User caliper measurements on frame: ${context.calipers.join(', ')}.`
         : 'No manual caliper lines pinned yet.';
 
+    const profileLine =
+      profile.id === 'auto'
+        ? 'Target Board Profile: AUTO-DETECT — identify the board/module type and closest diagnostic category (ecu_abs / mobo_ram / general_smd) directly from the image.'
+        : `Target Board Profile: ${profile.name}`;
+    const hasTag = Boolean(context.boardTag && String(context.boardTag).trim());
+    const tagLine = hasTag
+      ? `Board Job Tag: ${String(context.boardTag).trim()} (${context.stageTag || 'INSPECT'})`
+      : `Board Job Tag: AUTO-GENERATE a short uppercase tag from visible silkscreen/IC/module type (${context.stageTag || 'INSPECT'})`;
+
     return [
-      `Target Board Profile: ${profile.name}`,
-      `Board Job Tag: ${context.boardTag || 'Unlabeled'} (${context.stageTag || 'INSPECT'})`,
+      profileLine,
+      tagLine,
       `Microscope: USB UVC Model X4 · Native Frame ${context.sourceWidth}×${context.sourceHeight} px · Digital Zoom ${Number(context.zoom || 1).toFixed(2)}×`,
       calLine,
       caliperSummary,
@@ -126,6 +156,19 @@
     return {
       type: 'OBJECT',
       properties: {
+        detectedBoardType: {
+          type: 'STRING',
+          description: 'Concise identified board or module type from visual features, e.g. "LM393 Comparator Module", "Yamaha NMAX ABS ECU", "DDR4 RAM DIMM", "5V Buck Converter PCB"',
+        },
+        detectedProfile: {
+          type: 'STRING',
+          enum: ['ecu_abs', 'mobo_ram', 'general_smd'],
+          description: 'Closest diagnostic category for this board',
+        },
+        suggestedBoardTag: {
+          type: 'STRING',
+          description: 'Short uppercase filename-safe tag up to 24 chars using letters, numbers, and hyphens, e.g. "LM393-MOD-01" or "NMAX-ABS-01"',
+        },
         overallVerdict: {
           type: 'STRING',
           enum: ['PASS', 'WARN', 'FAIL', 'INFO'],
@@ -168,7 +211,15 @@
           },
         },
       },
-      required: ['overallVerdict', 'boardSummary', 'repairSteps', 'detections'],
+      required: [
+        'detectedBoardType',
+        'detectedProfile',
+        'suggestedBoardTag',
+        'overallVerdict',
+        'boardSummary',
+        'repairSteps',
+        'detections',
+      ],
     };
   }
 
@@ -265,7 +316,7 @@
   }
 
   async function inspectFrame({ apiKey, modelId, imageBlob, mode = 'board_qc', context }) {
-    const profile = BOARD_PROFILES[context.boardProfile] || BOARD_PROFILES.ecu_abs;
+    const profile = BOARD_PROFILES[context.boardProfile] || BOARD_PROFILES.auto;
     const base64 = await blobToBase64(imageBlob);
     const telemetry = buildTelemetryContext(context);
     const brainGrounding = window.MicroScopeBrain
@@ -273,16 +324,19 @@
       : '';
 
     const systemInstruction =
-      'You are a senior board-level electrical repair engineer specializing in PC motherboards, RAM DIMMs, motorcycle ABS modules (e.g., Yamaha NMAX ABS), and automotive ECUs. ' +
+      'You are a senior board-level electrical repair engineer specializing in PC motherboards, RAM DIMMs, motorcycle ABS modules (e.g., Yamaha NMAX ABS), automotive ECUs, power supplies, and general SMD modules. ' +
       'Analyze microscope frames with rigorous visual accuracy. Never fabricate markings you cannot read clearly — state uncertainty honestly. ' +
       'For every bounding box use exact normalized coordinates [ymin, xmin, ymax, xmax] on a 0..1000 scale matching the image frame. ' +
       'Safety reminder: provide practical multimeter/diode-mode bench verification hints.\n\n' +
       brainGrounding;
 
+    const autoIdInstruction =
+      'Always identify the visible board/module in detectedBoardType, classify detectedProfile (ecu_abs, mobo_ram, or general_smd), and generate a concise uppercase suggestedBoardTag from visible silkscreen/IC/module features.';
+
     const taskPrompt =
       mode === 'ic_smd_id'
-        ? `MODE: IC MARKING & SMD COMPONENT DECODER.\n${telemetry}\n\nIdentify all clearly visible ICs, SMD resistors, capacitors, diodes, MOSFETs, and fiducials. Decode any legible resistor codes (3-digit, 4-digit, EIA-96) and IC/transistor markings, note Pin-1 orientation, estimate footprint (0201/0402/0603/0805/SOIC/QFN/SOT-23/DPAK) cross-checked with the calibrated px/mm if available, and provide a practical bench check for each. Return up to 10 high-confidence detections with tight box_2d.`
-        : `MODE: BOARD FAULT & SOLDER QC SCAN.\n${telemetry}\n\nPriority inspection checklist for ${profile.shortLabel}: ${profile.checklist}\n\nLocate visible defects (bridges, cracked solder rings, corrosion, burnt traces, missing/tombstoned SMD parts, lifted pads) AND key reference components in view. Assign severity (fail/warn/pass/info), concise bench-check instructions (e.g. diode-mode/continuity test), prioritized repairSteps, and tight box_2d [ymin, xmin, ymax, xmax] (0..1000) for up to 10 detections.`;
+        ? `MODE: IC MARKING & SMD COMPONENT DECODER.\n${telemetry}\n\n${autoIdInstruction}\n\nIdentify all clearly visible ICs, SMD resistors, capacitors, diodes, MOSFETs, and fiducials. Decode any legible resistor codes (3-digit, 4-digit, EIA-96) and IC/transistor markings, note Pin-1 orientation, estimate footprint (0201/0402/0603/0805/SOIC/QFN/SOT-23/DPAK) cross-checked with the calibrated px/mm if available, and provide a practical bench check for each. Return up to 10 high-confidence detections with tight box_2d.`
+        : `MODE: BOARD FAULT & SOLDER QC SCAN.\n${telemetry}\n\n${autoIdInstruction}\n\nPriority inspection checklist for ${profile.shortLabel}: ${profile.checklist}\n\nLocate visible defects (bridges, cracked solder rings, corrosion, burnt traces, missing/tombstoned SMD parts, lifted pads) AND key reference components in view. Assign severity (fail/warn/pass/info), concise bench-check instructions (e.g. diode-mode/continuity test), prioritized repairSteps, and tight box_2d [ymin, xmin, ymax, xmax] (0..1000) for up to 10 detections.`;
 
     const rawText = await callGemini({
       apiKey,
@@ -318,6 +372,9 @@
 
     const assembled = {
       mode,
+      detectedBoardType: parsed.detectedBoardType || '',
+      detectedProfile: parsed.detectedProfile || '',
+      suggestedBoardTag: parsed.suggestedBoardTag || '',
       overallVerdict: parsed.overallVerdict || 'INFO',
       boardSummary: parsed.boardSummary || 'Inspection complete.',
       repairSteps: Array.isArray(parsed.repairSteps) ? parsed.repairSteps : [],
@@ -447,12 +504,17 @@
   }
 
   async function shareToGeminiApp({ pngBlob, filename, context }) {
-    const profile = BOARD_PROFILES[context.boardProfile] || BOARD_PROFILES.ecu_abs;
+    const profile = BOARD_PROFILES[context.boardProfile] || BOARD_PROFILES.auto;
+    const inspectInstructions =
+      profile.id === 'auto'
+        ? 'First identify what type of circuit board/module this is from the image, then inspect this microscope snapshot for faults (solder joints, bridges, corrosion, cracked rings, knocked-off SMD parts, burnt traces), decode any legible IC/SMD markings, and suggest quick multimeter bench checks.'
+        : `Please inspect this microscope snapshot for ${profile.name} faults (solder joints, bridges, corrosion, cracked rings, knocked-off SMD parts, burnt traces), decode any legible IC/SMD markings, and suggest quick multimeter bench checks.`;
+
     const prompt = [
       `[MicroScope X4 · ${profile.shortLabel} Inspection]`,
       buildTelemetryContext(context),
       '',
-      `Please inspect this microscope snapshot for ${profile.name} faults (solder joints, bridges, corrosion, cracked rings, knocked-off SMD parts, burnt traces), decode any legible IC/SMD markings, and suggest quick multimeter bench checks.`,
+      inspectInstructions,
     ].join('\n');
 
     const file = new File([pngBlob], filename, { type: 'image/png' });
@@ -540,11 +602,14 @@
       };
     }
 
-    const profile = BOARD_PROFILES[context.boardProfile] || BOARD_PROFILES.ecu_abs;
+    const profile = BOARD_PROFILES[context.boardProfile] || BOARD_PROFILES.auto;
 
     return {
       mode,
       isDemo: true,
+      detectedBoardType: 'X4 Calibration Test PCB',
+      detectedProfile: 'general_smd',
+      suggestedBoardTag: 'X4-TEST-SLIDE',
       overallVerdict: mode === 'ic_smd_id' ? 'INFO' : 'WARN',
       boardSummary:
         mode === 'ic_smd_id'

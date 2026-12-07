@@ -81,6 +81,7 @@
 
     // Google AI Pro · Board Lab State
     aiConfig: null,
+    boardTagIsAuto: true,
     aiBusy: false,
     aiResult: null,
     aiSelectedId: null,
@@ -163,6 +164,7 @@
     boardTagInput: document.getElementById('boardTagInput'),
     stagePreBtn: document.getElementById('stagePreBtn'),
     stagePostBtn: document.getElementById('stagePostBtn'),
+    profileAutoBtn: document.getElementById('profileAutoBtn'),
     profileEcuBtn: document.getElementById('profileEcuBtn'),
     profileMoboBtn: document.getElementById('profileMoboBtn'),
     profileSmdBtn: document.getElementById('profileSmdBtn'),
@@ -179,6 +181,7 @@
     aiResultsWrap: document.getElementById('aiResultsWrap'),
     aiVerdictBadge: document.getElementById('aiVerdictBadge'),
     aiModelTag: document.getElementById('aiModelTag'),
+    aiDetectedBoard: document.getElementById('aiDetectedBoard'),
     aiSummaryText: document.getElementById('aiSummaryText'),
     aiFindingsList: document.getElementById('aiFindingsList'),
     aiRepairStepsWrap: document.getElementById('aiRepairStepsWrap'),
@@ -2409,6 +2412,23 @@
   // =========================================================================
   // Google AI Pro · Board Inspector Controller
   // =========================================================================
+  function sanitizeBoardTag(raw) {
+    return String(raw || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32);
+  }
+
+  function updateBoardProfileUI() {
+    if (!state.aiConfig) return;
+    if (dom.profileAutoBtn) dom.profileAutoBtn.classList.toggle('active', state.aiConfig.boardProfile === 'auto');
+    dom.profileEcuBtn.classList.toggle('active', state.aiConfig.boardProfile === 'ecu_abs');
+    dom.profileMoboBtn.classList.toggle('active', state.aiConfig.boardProfile === 'mobo_ram');
+    dom.profileSmdBtn.classList.toggle('active', state.aiConfig.boardProfile === 'general_smd');
+  }
+
   function getAiContext() {
     const calipers = [];
     state.pinnedCalipers.forEach((seg, idx) => {
@@ -2424,7 +2444,7 @@
     }
     return {
       boardProfile: state.aiConfig.boardProfile,
-      boardTag: (state.aiConfig.boardTag || 'BOARD-01').trim(),
+      boardTag: state.boardTagIsAuto ? '' : (state.aiConfig.boardTag || '').trim(),
       stageTag: state.aiConfig.stageTag || 'PRE-REWORK',
       sourceWidth: state.sourceWidth,
       sourceHeight: state.sourceHeight,
@@ -2522,6 +2542,10 @@
     const res = state.aiResult;
     if (!res) {
       dom.aiResultsWrap.classList.add('hidden');
+      if (dom.aiDetectedBoard) {
+        dom.aiDetectedBoard.classList.add('hidden');
+        dom.aiDetectedBoard.textContent = '';
+      }
       dom.aiFindingsList.innerHTML = '';
       dom.aiRepairStepsWrap.classList.add('hidden');
       return;
@@ -2532,6 +2556,23 @@
     dom.aiVerdictBadge.textContent = verdict;
     dom.aiVerdictBadge.className = `sev-badge sev-${verdict.toLowerCase()} mono`;
     dom.aiModelTag.textContent = res.modelUsed || state.aiConfig.modelId;
+    if (dom.aiDetectedBoard) {
+      if (res.detectedBoardType) {
+        const profileNames = {
+          ecu_abs: 'ECU/ABS',
+          mobo_ram: 'MOBO/RAM',
+          general_smd: 'GEN SMD',
+        };
+        const profileLabel = profileNames[res.detectedProfile] || '';
+        dom.aiDetectedBoard.textContent = profileLabel
+          ? `AI DETECTED: ${res.detectedBoardType} · ${profileLabel}`
+          : `AI DETECTED: ${res.detectedBoardType}`;
+        dom.aiDetectedBoard.classList.remove('hidden');
+      } else {
+        dom.aiDetectedBoard.classList.add('hidden');
+        dom.aiDetectedBoard.textContent = '';
+      }
+    }
     dom.aiSummaryText.textContent = res.boardSummary || '';
 
     const pxPerMm = getPxPerMm();
@@ -2629,11 +2670,20 @@
     const annotatedBlob = expCanvas ? await canvasToBlobAsync(expCanvas, 'image/png', 0.92) : rawBlob;
     const ctxInfo = getAiContext();
 
+    const effectiveBoardTag =
+      !state.boardTagIsAuto && state.aiConfig.boardTag?.trim()
+        ? state.aiConfig.boardTag.trim()
+        : sanitizeBoardTag(aiResult?.suggestedBoardTag) || (dom.boardTagInput.value || '').trim() || 'AUTO-PCB';
+    const effectiveBoardProfile =
+      state.aiConfig.boardProfile === 'auto' && aiResult?.detectedProfile
+        ? aiResult.detectedProfile
+        : state.aiConfig.boardProfile;
+
     const saved = await window.MicroScopeStore.saveInspection({
       status,
-      boardTag: ctxInfo.boardTag,
+      boardTag: effectiveBoardTag,
       stageTag: ctxInfo.stageTag,
-      boardProfile: ctxInfo.boardProfile,
+      boardProfile: effectiveBoardProfile,
       resolution: `${state.sourceWidth}×${state.sourceHeight}`,
       zoom: state.zoom,
       pxPerMm: ctxInfo.pxPerMm,
@@ -2670,6 +2720,10 @@
       state.aiConfig.showAiBoxes = true;
       dom.aiBoxesToggle.classList.add('active');
       dom.aiBoxesToggle.setAttribute('aria-pressed', 'true');
+      if (state.boardTagIsAuto && demoRes.suggestedBoardTag) {
+        const autoTag = sanitizeBoardTag(demoRes.suggestedBoardTag);
+        if (autoTag) dom.boardTagInput.value = autoTag;
+      }
       renderAiFindings();
       await persistCurrentInspection({ status: 'analyzed', aiResult: demoRes });
       showToast('AI Demo Preview loaded · tap Measure on any box');
@@ -2714,6 +2768,10 @@
       state.aiConfig.showAiBoxes = true;
       dom.aiBoxesToggle.classList.add('active');
       dom.aiBoxesToggle.setAttribute('aria-pressed', 'true');
+      if (state.boardTagIsAuto && result.suggestedBoardTag) {
+        const autoTag = sanitizeBoardTag(result.suggestedBoardTag);
+        if (autoTag) dom.boardTagInput.value = autoTag;
+      }
       renderAiFindings();
       await persistCurrentInspection({ status: 'analyzed', aiResult: result });
 
@@ -2892,8 +2950,18 @@
             calipers: item.calipers || [],
           },
         });
+        const updatedTag =
+          (!item.boardTag || item.boardTag === 'AUTO-PCB') && res.suggestedBoardTag
+            ? sanitizeBoardTag(res.suggestedBoardTag) || item.boardTag
+            : item.boardTag;
+        const updatedProfile =
+          item.boardProfile === 'auto' && res.detectedProfile
+            ? res.detectedProfile
+            : item.boardProfile;
         await window.MicroScopeStore.saveInspection({
           ...item,
+          boardTag: updatedTag,
+          boardProfile: updatedProfile,
           status: 'analyzed',
           aiResult: res,
           modelUsed: res.modelUsed,
@@ -2921,7 +2989,8 @@
     const pngBlob = await canvasToBlobAsync(expCanvas, 'image/png', 0.95);
     if (!pngBlob) return;
 
-    const tag = (state.aiConfig.boardTag || 'board').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const rawTag = (dom.boardTagInput.value || state.aiConfig.boardTag || 'pcb').trim();
+    const tag = rawTag.replace(/[^a-zA-Z0-9_-]/g, '_') || 'pcb';
     const filename = `microscope-x4-${tag}.png`;
     const res = await window.MicroScopeAI.shareToGeminiApp({
       pngBlob,
@@ -3380,7 +3449,9 @@
 
     // AI Lab Controls
     dom.boardTagInput.addEventListener('input', () => {
-      state.aiConfig.boardTag = dom.boardTagInput.value;
+      const val = dom.boardTagInput.value;
+      state.aiConfig.boardTag = val;
+      state.boardTagIsAuto = val.trim().length === 0;
       saveAiConfig();
     });
 
@@ -3393,12 +3464,10 @@
       });
     });
 
-    [dom.profileEcuBtn, dom.profileMoboBtn, dom.profileSmdBtn].forEach((btn) => {
+    [dom.profileAutoBtn, dom.profileEcuBtn, dom.profileMoboBtn, dom.profileSmdBtn].forEach((btn) => {
       btn.addEventListener('click', () => {
         state.aiConfig.boardProfile = btn.dataset.profile;
-        dom.profileEcuBtn.classList.toggle('active', state.aiConfig.boardProfile === 'ecu_abs');
-        dom.profileMoboBtn.classList.toggle('active', state.aiConfig.boardProfile === 'mobo_ram');
-        dom.profileSmdBtn.classList.toggle('active', state.aiConfig.boardProfile === 'general_smd');
+        updateBoardProfileUI();
         saveAiConfig();
       });
     });
@@ -3835,10 +3904,10 @@
     state.aiConfig = window.MicroScopeAI ? window.MicroScopeAI.loadConfig() : {
       apiKey: '',
       modelId: 'gemini-4-hydrogen',
-      boardProfile: 'ecu_abs',
+      boardProfile: 'auto',
       autoFreeze: true,
       showAiBoxes: true,
-      boardTag: 'NMAX-ABS-01',
+      boardTag: '',
       stageTag: 'PRE-REWORK',
       ttsEnabled: false,
       customModels: [],
@@ -3861,12 +3930,11 @@
     dom.burnInToggle.checked = state.burnIn;
 
     // Hydrate AI Lab preferences
-    dom.boardTagInput.value = state.aiConfig.boardTag || 'NMAX-ABS-01';
+    dom.boardTagInput.value = state.aiConfig.boardTag || '';
+    state.boardTagIsAuto = !String(state.aiConfig.boardTag || '').trim();
     dom.stagePreBtn.classList.toggle('active', state.aiConfig.stageTag !== 'POST-REWORK');
     dom.stagePostBtn.classList.toggle('active', state.aiConfig.stageTag === 'POST-REWORK');
-    dom.profileEcuBtn.classList.toggle('active', state.aiConfig.boardProfile === 'ecu_abs');
-    dom.profileMoboBtn.classList.toggle('active', state.aiConfig.boardProfile === 'mobo_ram');
-    dom.profileSmdBtn.classList.toggle('active', state.aiConfig.boardProfile === 'general_smd');
+    updateBoardProfileUI();
     dom.aiBoxesToggle.classList.toggle('active', state.aiConfig.showAiBoxes);
     dom.aiBoxesToggle.setAttribute('aria-pressed', String(state.aiConfig.showAiBoxes));
     dom.aiTtsToggle.classList.toggle('active', Boolean(state.aiConfig.ttsEnabled));

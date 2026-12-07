@@ -238,7 +238,7 @@
               <!-- Job Tag + PRE/POST Rework Stage -->
               <div class="ai-job-row">
                 <label for="boardTagInput" class="sr-only">Board Job Tag</label>
-                <input id="boardTagInput" type="text" class="text-input mono" value="NMAX-ABS-01" placeholder="Board Tag (e.g. ECU-01)" maxlength="32" />
+                <input id="boardTagInput" type="text" class="text-input mono" value="" placeholder="Auto-tag by AI (optional)" maxlength="32" />
                 <div class="segmented segmented-mini" role="group" aria-label="Rework Stage">
                   <button type="button" id="stagePreBtn" class="seg-btn active" data-stage="PRE-REWORK">PRE</button>
                   <button type="button" id="stagePostBtn" class="seg-btn" data-stage="POST-REWORK">POST</button>
@@ -246,9 +246,10 @@
               </div>
 
               <!-- Board Diagnostic Profile -->
-              <div class="segmented segmented-mini" role="group" aria-label="Board Diagnostic Profile">
-                <button type="button" id="profileEcuBtn" class="seg-btn active" data-profile="ecu_abs">ECU / ABS</button>
-                <button type="button" id="profileMoboBtn" class="seg-btn" data-profile="mobo_ram">Mobo / RAM</button>
+              <div class="segmented segmented-mini segmented-4" role="group" aria-label="Board Diagnostic Profile">
+                <button type="button" id="profileAutoBtn" class="seg-btn active" data-profile="auto" title="Let AI auto-detect board type &amp; tag">AI Auto</button>
+                <button type="button" id="profileEcuBtn" class="seg-btn" data-profile="ecu_abs">ECU/ABS</button>
+                <button type="button" id="profileMoboBtn" class="seg-btn" data-profile="mobo_ram">Mobo/RAM</button>
                 <button type="button" id="profileSmdBtn" class="seg-btn" data-profile="general_smd">Gen SMD</button>
               </div>
 
@@ -296,6 +297,7 @@
                   <span id="aiVerdictBadge" class="sev-badge sev-info mono">INFO</span>
                   <span id="aiModelTag" class="mono ai-model-tag">gemini-4-hydrogen</span>
                 </div>
+                <div id="aiDetectedBoard" class="ai-detected-board mono hidden"></div>
                 <p id="aiSummaryText" class="ai-summary"></p>
                 <div id="aiFindingsList" class="ai-findings-list" aria-label="AI Detections"></div>
                 <div id="aiRepairStepsWrap" class="ai-repair-steps hidden"></div>
