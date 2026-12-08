@@ -777,10 +777,287 @@
     };
   }
 
+  // =========================================================================
+  // EE Studio 5th-Tab Multimodal Mentor, Diagnose, Improve & Schematic API
+  // =========================================================================
+  const EE_STUDIO_MODES = {
+    diagnose: {
+      id: 'diagnose',
+      label: 'Diagnose',
+      title: 'Root-cause fault diagnosis & bench probe workflow',
+      systemGuidance: [
+        'Mode: FAULT DIAGNOSIS & SIGNAL TRACING.',
+        'Identify the board architecture, visible ICs/components, and probable root causes.',
+        'Prioritize safe, methodical bench checks: visual defects first, unpowered continuity/resistance/diode-mode tests second, then live rail voltage checks.',
+        'Call out exact pin numbers, expected diode/resistance behavior, and common failure traps (shorted MLCCs on rails, cracked heavy joints, blown TVS diodes).',
+      ].join(' '),
+    },
+    study: {
+      id: 'study',
+      label: 'Study',
+      title: 'Interactive EE Mentor — theory, component roles & flashcards',
+      systemGuidance: [
+        'Mode: INTERACTIVE ELECTRICAL ENGINEERING MENTOR (STUDY TAB).',
+        'Teach clearly like a patient principal EE mentoring a builder on the bench.',
+        'Break down WHAT each visible component/block does, WHY the designer chose it here, HOW current/signals flow (include a clean ASCII block diagram or voltage table when useful), and HOW to test it with basic tools (multimeter, diode mode, bench PSU, scope).',
+        'Always generate a concise, high-value `studyCard` in the <<<EE_META>>> trailer so the user can save this concept into their Study Deck.',
+      ].join(' '),
+    },
+    improve: {
+      id: 'improve',
+      label: 'Improve',
+      title: 'IPC-A-610 workmanship grading & practical improvement tips',
+      systemGuidance: [
+        'Mode: WORKMANSHIP REVIEW & IPC-A-610 COACHING.',
+        'Evaluate visible solder joints, rework, trace repairs, wire dressing, or PCB layout like a supportive senior manufacturing engineer.',
+        'Include a compact Markdown scorecard table (`Criterion | Grade | Observation | Exact Fix`) covering Wetting & Fillet Geometry, Short/Bridge Risk, Thermal Mass & Joint Surface, Flux/Cleanliness, and Strain Relief / Polarity.',
+        'Give actionable micro-adjustments (iron tip geometry, temperature °C, tacky flux vs rosin, braid wicking angle, conformal prep).',
+      ].join(' '),
+    },
+    schematic: {
+      id: 'schematic',
+      label: 'Schematic',
+      title: 'Datasheet PDF, schematic & BOM cross-check against hardware',
+      systemGuidance: [
+        'Mode: DATASHEET / SCHEMATIC / BOM CROSS-CHECK.',
+        'Cross-reference any attached PDF datasheets, schematics, KiCad/BOM/CSV files with visible silkscreen markings, pin 1 dots, net names, and populated components.',
+        'Flag mismatched resistor divider values, backwards diodes/caps, missing pull-ups, wrong package variants, and list exact pinout tables from the attached documentation.',
+      ].join(' '),
+    },
+  };
+
+  function parseEeMetaTrailer(rawText) {
+    const raw = String(rawText || '');
+    const markerIdx = raw.indexOf('<<<EE_META>>>');
+    if (markerIdx === -1) {
+      return {
+        displayText: raw.trim(),
+        followUps: [],
+        studyCard: null,
+        overlays: [],
+      };
+    }
+
+    const displayText = raw.slice(0, markerIdx).trim();
+    let jsonChunk = raw.slice(markerIdx + '<<<EE_META>>>'.length);
+    const endIdx = jsonChunk.indexOf('<<<END_EE_META>>>');
+    if (endIdx !== -1) {
+      jsonChunk = jsonChunk.slice(0, endIdx);
+    }
+    jsonChunk = jsonChunk
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+
+    let followUps = [];
+    let studyCard = null;
+    let overlays = [];
+
+    try {
+      const parsed = JSON.parse(jsonChunk);
+      if (Array.isArray(parsed.followUps)) {
+        followUps = parsed.followUps
+          .map((s) => String(s || '').trim())
+          .filter(Boolean)
+          .slice(0, 3);
+      }
+      if (parsed.studyCard && typeof parsed.studyCard === 'object') {
+        const sc = parsed.studyCard;
+        const title = String(sc.title || sc.concept || '').trim();
+        const summary = String(sc.summary || sc.explanation || sc.back || '').trim();
+        if (title && summary) {
+          studyCard = {
+            title: title.slice(0, 100),
+            category: String(sc.category || 'Bench EE').trim().slice(0, 40),
+            summary,
+            testTip: String(sc.testTip || sc.benchCheck || sc.tip || '').trim(),
+          };
+        }
+      }
+      if (Array.isArray(parsed.overlays)) {
+        overlays = parsed.overlays
+          .map((o, idx) => {
+            const box = sanitizeBox2d(o?.box_2d || o?.box2d);
+            if (!box) return null;
+            return {
+              id: `EE-${idx + 1}`,
+              label: String(o.label || `Part ${idx + 1}`).trim().slice(0, 60),
+              kind: String(o.kind || 'component').trim().toLowerCase(),
+              severity: ['fail', 'warn', 'pass', 'info'].includes(String(o.severity || '').toLowerCase())
+                ? String(o.severity).toLowerCase()
+                : 'info',
+              marking: String(o.marking || '').trim().slice(0, 40),
+              packageHint: String(o.packageHint || o.package || '').trim().slice(0, 30),
+              detail: String(o.detail || '').trim(),
+              benchCheck: String(o.benchCheck || '').trim(),
+              measureAxis: ['width', 'height', 'diagonal'].includes(o.measureAxis) ? o.measureAxis : 'width',
+              box_2d: box,
+            };
+          })
+          .filter(Boolean)
+          .slice(0, 12);
+      }
+    } catch {
+      // Malformed trailer — keep clean displayText without failing the user turn
+    }
+
+    return {
+      displayText,
+      followUps,
+      studyCard,
+      overlays,
+    };
+  }
+
+  async function attachmentToGeminiPart(att) {
+    if (!att) return null;
+    if (att.textContent !== undefined && att.textContent !== null && att.kind === 'text') {
+      return {
+        text: `[Attached File: ${att.name || 'file.txt'} (${att.mimeType || 'text/plain'})]\n\`\`\`\n${String(att.textContent).slice(0, 45000)}\n\`\`\``,
+      };
+    }
+    let b64 = att.base64 || '';
+    if (!b64 && att.blob) {
+      b64 = await blobToBase64(att.blob);
+    }
+    if (!b64) return null;
+    const mimeType = att.mimeType || att.blob?.type || 'image/jpeg';
+    return {
+      inlineData: {
+        mimeType,
+        data: b64,
+      },
+    };
+  }
+
+  async function sendEeStudioMessage({
+    apiKey,
+    modelId = 'gemini-4-hydrogen',
+    mode = 'diagnose',
+    message = '',
+    attachments = [],
+    pinnedAttachments = [],
+    history = [],
+    context = {},
+  }) {
+    if (!apiKey || !apiKey.trim()) {
+      throw new Error('Google AI Studio API key is required. Tap the AI pill in the top bar to add your key.');
+    }
+
+    const cleanModel = (modelId || 'gemini-4-hydrogen').replace(/^models\//, '');
+    const modeDef = EE_STUDIO_MODES[mode] || EE_STUDIO_MODES.diagnose;
+    const telemetry = buildTelemetryContext(context);
+    const localBrain = window.MicroScopeBrain
+      ? window.MicroScopeBrain.buildPromptGrounding(
+          `${message} ${attachments.map((a) => a.name).join(' ')}`,
+          context.boardProfile || 'auto'
+        )
+      : '';
+
+    const systemInstruction = [
+      'You are the Senior Principal Electrical Engineer, Bench Rework Specialist, and Interactive EE Study Mentor embedded inside MicroScope X4 EE Studio.',
+      modeDef.systemGuidance,
+      telemetry,
+      localBrain,
+      'Formatting rules:',
+      '- Respond in crisp, structured Markdown (headings, bullet lists, Markdown pipe tables for pinouts/scores/values, triple-backtick blocks for ASCII block/signal diagrams).',
+      '- Use "> SAFETY: ..." for electrostatic, battery/HV, shorted rail, or thermal hazards, and "> TIP: ..." for practical bench tricks.',
+      '- Never invent obscured SMD/IC text; state clearly when glare/angle blocks reading and ask to tilt light or zoom.',
+      '- At the VERY END of your response, append this exact metadata trailer on new lines so the interactive UI can render quick follow-ups, study cards, and clickable board overlays:',
+      '<<<EE_META>>>',
+      '{"followUps":["Short next question 1","Short next question 2","Short next question 3"],"studyCard":{"title":"Topic / Component Name","category":"Category","summary":"Concise explanation of role and principle","testTip":"Multimeter / diode-mode / scope test method"},"overlays":[{"label":"Ref/Part","kind":"ic|smd|defect|rail|connector","severity":"info|pass|warn|fail","marking":"visible text","packageHint":"e.g. SOIC-8 or 0402","detail":"What this part does or shows","benchCheck":"Exact bench check","box_2d":[ymin,xmin,ymax,xmax]}]}',
+      '<<<END_EE_META>>>',
+      '- Only include `overlays` with normalized `box_2d` `[ymin, xmin, ymax, xmax]` (0..1000 scale) when an attached board/microscope image is provided and the part locations are clear.',
+    ].filter(Boolean).join('\n\n');
+
+    const contents = [];
+    // Never re-send raw binary blobs for old unpinned turns; summarize prior media paths cleanly.
+    history.slice(-10).forEach((turn) => {
+      const role = turn.role === 'model' ? 'model' : 'user';
+      const attNotes = Array.isArray(turn.attachments) && turn.attachments.length
+        ? `[Attached earlier: ${turn.attachments.map((a) => a.name).join(', ')}]\n`
+        : '';
+      const cleanText = String(turn.text || '').split('<<<EE_META>>>')[0].trim();
+      const fullTurnText = `${attNotes}${cleanText}`.trim();
+      if (fullTurnText) {
+        contents.push({
+          role,
+          parts: [{ text: fullTurnText }],
+        });
+      }
+    });
+
+    const userParts = [];
+    const seenIds = new Set();
+
+    if (Array.isArray(pinnedAttachments) && pinnedAttachments.length > 0) {
+      userParts.push({ text: '[PINNED REFERENCE CONTEXT — active across follow-ups]' });
+      for (const pAtt of pinnedAttachments) {
+        if (pAtt?.id) seenIds.add(pAtt.id);
+        const part = await attachmentToGeminiPart(pAtt);
+        if (part) {
+          userParts.push({ text: `Pinned Reference (${pAtt.sourceLabel || pAtt.name || 'ref'}):` });
+          userParts.push(part);
+        }
+      }
+    }
+
+    if (Array.isArray(attachments) && attachments.length > 0) {
+      for (const att of attachments) {
+        if (att?.id && seenIds.has(att.id)) continue;
+        const part = await attachmentToGeminiPart(att);
+        if (part) {
+          userParts.push({ text: `New Attachment (${att.sourceLabel || att.name || 'attachment'}):` });
+          userParts.push(part);
+        }
+      }
+    }
+
+    const promptText = String(message || '').trim() || (
+      mode === 'improve'
+        ? 'Review my attached work carefully using an IPC-A-610 scorecard table and tell me how to improve it.'
+        : mode === 'study'
+          ? 'Break down everything visible in this attachment for my EE Study Deck — explain each block, component role, and how to test it.'
+          : mode === 'schematic'
+            ? 'Cross-check this attached datasheet/schematic/BOM against the board view and list key pins, rails, and checks.'
+            : 'Analyze this board/attachment, identify visible ICs/components, diagnose potential faults, and give safe bench checks.'
+    );
+    userParts.push({ text: promptText });
+
+    contents.push({
+      role: 'user',
+      parts: userParts,
+    });
+
+    const res = await callGeminiDetailed({
+      apiKey,
+      modelId: cleanModel,
+      systemInstruction,
+      contents,
+      temperature: mode === 'study' ? 0.45 : 0.25,
+      maxOutputTokens: 4096,
+    });
+
+    const parsed = parseEeMetaTrailer(res.text);
+    const cost = estimateUsageCostUsd(cleanModel, res.usage);
+    return {
+      text: parsed.displayText,
+      rawText: res.text,
+      followUps: parsed.followUps,
+      studyCard: parsed.studyCard,
+      overlays: parsed.overlays,
+      usage: res.usage,
+      cost,
+      modelUsed: cleanModel,
+    };
+  }
+
   window.MicroScopeAI = {
     DEFAULT_MODELS,
     BOARD_PROFILES,
     MODEL_PRICING,
+    EE_STUDIO_MODES,
     loadConfig,
     saveConfig,
     estimateUsageCostUsd,
@@ -788,6 +1065,7 @@
     detectRulerCalibration,
     askFrameQuestion,
     askSolderCopilot,
+    sendEeStudioMessage,
     listAvailableModels,
     shareToGeminiApp,
     buildDemoInspection,

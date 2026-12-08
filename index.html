@@ -98,6 +98,13 @@
           </svg>
           <span>Inspect</span>
         </button>
+        <button type="button" id="modeStudioBtn" class="rail-btn" data-mode="studio" role="tab" aria-selected="false" title="EE Studio Mentor, Chat &amp; Study Deck (5)">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            <path d="M8 9h8M8 13h5" />
+          </svg>
+          <span>Studio</span>
+        </button>
       </nav>
 
       <!-- Full-Bleed 60 FPS Optical Stage -->
@@ -693,6 +700,129 @@
               </section>
             </div>
           </div>
+
+          <!-- PANE 5: EE STUDIO (Multimodal AI Engineer Chat + Interactive Study Deck) -->
+          <div id="studioPane" class="dock-pane studio-pane hidden" role="tabpanel" aria-labelledby="modeStudioBtn">
+            <div class="studio-topbar">
+              <div class="subtab-strip studio-subtabs" role="tablist">
+                <button type="button" id="studioSubChatBtn" class="subtab-btn active">Chat</button>
+                <button type="button" id="studioSubDeckBtn" class="subtab-btn">
+                  Study Deck <span id="studioDeckCountChip" class="studio-count-pill mono">0</span>
+                </button>
+              </div>
+              <div class="studio-bar-actions">
+                <button type="button" id="studioThreadsBtn" class="btn btn-ghost btn-xs" title="Saved Board Chats">Chats</button>
+                <button type="button" id="studioNewChatBtn" class="btn btn-ghost btn-xs" title="Start New Board Session">New</button>
+                <button type="button" id="studioExportHtmlBtn" class="btn btn-ghost btn-xs" title="Export Printable HTML Notebook">HTML</button>
+                <button type="button" id="studioExportMdBtn" class="btn btn-ghost btn-xs" title="Export Markdown Notebook">MD</button>
+                <button type="button" id="studioExpandBtn" class="btn btn-secondary btn-xs" title="Expand EE Studio Fullscreen">Expand</button>
+              </div>
+            </div>
+
+            <!-- Saved Board Chat Threads Drawer -->
+            <div id="studioThreadsDrawer" class="studio-threads-drawer hidden">
+              <div class="section-head">
+                <h4>Saved Board Sessions</h4>
+                <button type="button" id="studioThreadsCloseBtn" class="btn btn-ghost btn-xs">Close</button>
+              </div>
+              <div id="studioThreadsList" class="studio-threads-list"></div>
+            </div>
+
+            <!-- SUBVIEW A: Multimodal EE Chat & Diagnosis -->
+            <div id="studioChatView" class="studio-chat-view">
+              <div class="studio-mode-strip" role="group" aria-label="EE Studio Focus Mode">
+                <button type="button" id="studioModeDiagnoseBtn" class="btn-chip active" data-studio-mode="diagnose" aria-pressed="true">Diagnose</button>
+                <button type="button" id="studioModeStudyBtn" class="btn-chip" data-studio-mode="study" aria-pressed="false">Study</button>
+                <button type="button" id="studioModeImproveBtn" class="btn-chip" data-studio-mode="improve" aria-pressed="false">Improve</button>
+                <button type="button" id="studioModeSchematicBtn" class="btn-chip" data-studio-mode="schematic" aria-pressed="false">Schematic</button>
+              </div>
+
+              <div class="studio-meta-bar">
+                <span id="studioTelemetryChip" class="studio-tele mono">Live Scope · UNCAL</span>
+                <span id="studioCostChip" class="studio-cost mono">$0.0000 · 0 tok</span>
+              </div>
+
+              <div id="studioNoKeyBanner" class="studio-nokey-banner hidden">
+                <span>Add your Google AI Studio key to unlock live Gemini 4 EE Mentoring.</span>
+                <button type="button" id="studioOpenKeyBtn" class="btn btn-amber btn-xs">AI Key Setup</button>
+              </div>
+
+              <div id="studioPinnedBar" class="studio-pinned-bar hidden">
+                <div class="studio-pinned-head">
+                  <span class="mono">PINNED CONTEXT</span>
+                  <button type="button" id="studioClearPinnedBtn" class="btn-tiny">Clear Pins</button>
+                </div>
+                <div id="studioPinnedChips" class="studio-pinned-chips"></div>
+              </div>
+
+              <div id="studioMessages" class="studio-messages" aria-live="polite"></div>
+
+              <div class="studio-composer">
+                <div id="studioDraftAttachments" class="studio-draft-attachments hidden"></div>
+
+                <div class="studio-attach-row">
+                  <div class="studio-attach-btns">
+                    <button type="button" id="studioAddScopeBtn" class="btn-chip" title="Attach clean full microscope frame">+ Scope</button>
+                    <button type="button" id="studioAddCropBtn" class="btn-chip" title="Attach current zoomed viewport crop">+ Crop</button>
+                    <button type="button" id="studioAddCamBtn" class="btn-chip" title="Take phone/tablet photo of board">+ Cam</button>
+                    <button type="button" id="studioAddFileBtn" class="btn-chip" title="Attach photos, PDF datasheets/schematics, CSV/BOM/KiCad">+ PDF/File</button>
+                  </div>
+                  <select id="studioModelSelect" class="select-input select-compact studio-model-select" title="Select Gemini Model"></select>
+                </div>
+
+                <input type="file" id="studioCamInput" class="hidden" accept="image/*" capture="environment" />
+                <input type="file" id="studioFileInput" class="hidden" multiple accept="image/*,application/pdf,.txt,.csv,.json,.md,.kicad_pcb,.kicad_sch,.bom" />
+
+                <div class="studio-input-row">
+                  <textarea id="studioInput" class="studio-textarea" rows="2" placeholder="Ask what is wrong on this board, attach scope/phone photos, or ask how to fix &amp; improve..."></textarea>
+                  <div class="studio-send-col">
+                    <button type="button" id="studioMicBtn" class="btn btn-secondary btn-xs studio-mic-btn" title="Voice Dictation">Mic</button>
+                    <button type="button" id="studioSendBtn" class="btn btn-primary btn-xs studio-send-btn">Send</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SUBVIEW B: Gamified Study Deck + $0 Offline Field Guide -->
+            <div id="studioDeckView" class="studio-deck-view hidden">
+              <div class="studio-xp-card">
+                <div class="studio-xp-head">
+                  <span id="studioRankLabel" class="studio-rank">Bench Rookie</span>
+                  <span id="studioXpReadout" class="studio-xp-val mono">0 / 0 Mastered</span>
+                </div>
+                <div class="studio-xp-track">
+                  <div id="studioXpFill" class="studio-xp-fill"></div>
+                </div>
+              </div>
+
+              <div class="studio-deck-toolbar">
+                <div class="studio-deck-filters">
+                  <button type="button" id="deckFilterAllBtn" class="btn-chip active">All</button>
+                  <button type="button" id="deckFilterNewBtn" class="btn-chip">New</button>
+                  <button type="button" id="deckFilterLearningBtn" class="btn-chip">Learning</button>
+                  <button type="button" id="deckFilterMasteredBtn" class="btn-chip">Mastered</button>
+                  <button type="button" id="deckFilterGuideBtn" class="btn-chip">Field Guide ($0)</button>
+                </div>
+                <div class="studio-deck-search-row">
+                  <input type="search" id="studioDeckSearchInput" class="text-input text-compact" placeholder="Search cards, SMD codes (472, 69B), ICs (TJA1050)..." />
+                  <button type="button" id="studioNewCardToggleBtn" class="btn btn-amber btn-xs">+ Card</button>
+                </div>
+              </div>
+
+              <div id="studioNewCardForm" class="studio-new-card-form hidden">
+                <input type="text" id="deckTitleInput" class="text-input text-compact" placeholder="Concept or Component (e.g. Bootstrap Capacitor)" />
+                <input type="text" id="deckCatInput" class="text-input text-compact" placeholder="Category (e.g. Power / Buck, ECU CAN, SMD)" />
+                <textarea id="deckSummaryInput" class="studio-textarea" rows="2" placeholder="What it does &amp; why it matters..."></textarea>
+                <input type="text" id="deckTipInput" class="text-input text-compact" placeholder="Multimeter / scope test tip..." />
+                <div class="ai-action-row">
+                  <button type="button" id="deckSaveManualBtn" class="btn btn-primary btn-xs">Save Card</button>
+                  <button type="button" id="deckCancelManualBtn" class="btn btn-ghost btn-xs">Cancel</button>
+                </div>
+              </div>
+
+              <div id="studioDeckList" class="studio-deck-list"></div>
+            </div>
+          </div>
         </div>
 
         <!-- Compact Anchored Snapshot Footer -->
@@ -865,6 +995,7 @@
   <script src="./ai-client.js" defer></script>
   <script src="./lab-store.js" defer></script>
   <script src="./voice-io.js" defer></script>
+  <script src="./ee-chat.js" defer></script>
   <script src="./app.js" defer></script>
 </body>
 </html>

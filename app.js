@@ -235,12 +235,13 @@
     shutterFlash: document.getElementById('shutterFlash'),
     toast: document.getElementById('toast'),
 
-    // 4-Workspace Mode Rail & Contextual Drawer Panes
+    // 5-Workspace Mode Rail & Contextual Drawer Panes
     modeRail: document.getElementById('modeRail'),
     modeBenchBtn: document.getElementById('modeBenchBtn'),
     modeMeasureBtn: document.getElementById('modeMeasureBtn'),
     modeCompareBtn: document.getElementById('modeCompareBtn'),
     modeInspectBtn: document.getElementById('modeInspectBtn'),
+    modeStudioBtn: document.getElementById('modeStudioBtn'),
     instrumentDock: document.getElementById('instrumentDock'),
     dockTitle: document.getElementById('dockTitle'),
     modeHint: document.getElementById('modeHint'),
@@ -249,6 +250,7 @@
     measurePane: document.getElementById('measurePane'),
     comparePane: document.getElementById('comparePane'),
     inspectPane: document.getElementById('inspectPane'),
+    studioPane: document.getElementById('studioPane'),
 
     // Bench Pane Controls
     orientReadout: document.getElementById('orientReadout'),
@@ -3272,6 +3274,7 @@
       window.MicroScopeAI.saveConfig(state.aiConfig);
     }
     updateAiStatusPill();
+    window.MicroScopeStudio?.refreshTelemetry?.();
   }
 
   function updateAiStatusPill() {
@@ -4699,7 +4702,7 @@
     } else if (mode === 'ai') {
       mode = 'inspect';
     }
-    if (!['bench', 'measure', 'compare', 'inspect'].includes(mode)) {
+    if (!['bench', 'measure', 'compare', 'inspect', 'studio'].includes(mode)) {
       mode = 'bench';
     }
 
@@ -4711,8 +4714,12 @@
     }
 
     document.body.classList.remove('dock-collapsed');
+    document.body.classList.toggle('mode-studio', mode === 'studio');
+    if (mode !== 'studio') {
+      document.body.classList.remove('studio-expanded');
+    }
     if (dom.toggleDockBtn) dom.toggleDockBtn.setAttribute('aria-expanded', 'true');
-    setTimeout(syncCanvasSize, 30);
+    setTimeout(syncCanvasSize, 40);
 
     state.mode = mode;
 
@@ -4721,6 +4728,7 @@
       [dom.modeMeasureBtn, 'measure'],
       [dom.modeCompareBtn, 'compare'],
       [dom.modeInspectBtn, 'inspect'],
+      [dom.modeStudioBtn, 'studio'],
     ].forEach(([btn, key]) => {
       if (!btn) return;
       const active = key === mode;
@@ -4732,6 +4740,7 @@
     if (dom.measurePane) dom.measurePane.classList.toggle('hidden', mode !== 'measure');
     if (dom.comparePane) dom.comparePane.classList.toggle('hidden', mode !== 'compare');
     if (dom.inspectPane) dom.inspectPane.classList.toggle('hidden', mode !== 'inspect');
+    if (dom.studioPane) dom.studioPane.classList.toggle('hidden', mode !== 'studio');
 
     if (calShortcut) {
       setMeasureTool('calibrate');
@@ -4762,6 +4771,12 @@
       if (dom.modeHint) dom.modeHint.textContent = 'QC · COPILOT';
       renderAiFindings();
       updateCopilotUI();
+    } else if (mode === 'studio') {
+      if (dom.dockTitle) dom.dockTitle.textContent = 'EE STUDIO';
+      if (dom.modeHint) dom.modeHint.textContent = 'MENTOR · STUDY';
+      if (window.MicroScopeStudio?.onActivate) {
+        window.MicroScopeStudio.onActivate();
+      }
     }
   }
 
@@ -5241,11 +5256,12 @@
       showToast('View reset to 1.0×');
     });
 
-    // 4-Workspace Mode Rail + Inspect Subtabs
+    // 5-Workspace Mode Rail + Inspect Subtabs
     if (dom.modeBenchBtn) dom.modeBenchBtn.addEventListener('click', () => setMode('bench', { fromRail: true }));
     if (dom.modeMeasureBtn) dom.modeMeasureBtn.addEventListener('click', () => setMode('measure', { fromRail: true }));
     if (dom.modeCompareBtn) dom.modeCompareBtn.addEventListener('click', () => setMode('compare', { fromRail: true }));
     if (dom.modeInspectBtn) dom.modeInspectBtn.addEventListener('click', () => setMode('inspect', { fromRail: true }));
+    if (dom.modeStudioBtn) dom.modeStudioBtn.addEventListener('click', () => setMode('studio', { fromRail: true }));
 
     if (dom.inspectTabQcBtn) dom.inspectTabQcBtn.addEventListener('click', () => setInspectTab('qc'));
     if (dom.inspectTabCopilotBtn) dom.inspectTabCopilotBtn.addEventListener('click', () => setInspectTab('copilot'));
@@ -5909,6 +5925,8 @@
         setMode('compare');
       } else if (evt.key === '4') {
         setMode('inspect');
+      } else if (evt.key === '5') {
+        setMode('studio');
       }
     });
 
@@ -5991,6 +6009,61 @@
     const res = RESOLUTIONS[state.resolutionKey] || RESOLUTIONS['1280x720'];
     updateRawDimensions(res.width, res.height);
 
+    window.MicroScopeBridge = {
+      getAiConfig: () => state.aiConfig,
+      setAiModel: (modelId) => {
+        if (!state.aiConfig) return;
+        state.aiConfig.modelId = String(modelId || 'gemini-4-hydrogen');
+        saveAiConfig();
+      },
+      getAiContext,
+      openAiSettings: () => openAiSettingsModal(),
+      openTeachBrain: () => {
+        if (dom.teachBrainBtn) dom.teachBrainBtn.click();
+      },
+      captureScopeFrame: async ({ cropped = false } = {}) => {
+        if (!cropped) return buildCleanAiJpegBlob();
+        const c = buildSnapshotCanvas({ burnIn: false });
+        return c ? canvasToBlobAsync(c, 'image/jpeg', 0.88) : null;
+      },
+      applyBoardOverlays: (overlays, modelUsed, title) => {
+        const cleanList = Array.isArray(overlays) ? overlays : [];
+        state.aiResult = {
+          mode: 'studio_map',
+          overallVerdict: 'INFO',
+          modelUsed: modelUsed || state.aiConfig?.modelId || 'gemini-4-hydrogen',
+          boardSummary: title || 'EE Studio Component Map',
+          detections: cleanList,
+          repairSteps: [],
+        };
+        state.aiSelectedId = cleanList[0]?.id || null;
+        if (state.aiConfig) {
+          state.aiConfig.showAiBoxes = true;
+          if (dom.aiBoxesToggle) {
+            dom.aiBoxesToggle.classList.add('active');
+            dom.aiBoxesToggle.setAttribute('aria-pressed', 'true');
+          }
+          saveAiConfig();
+        }
+        renderAiFindings();
+      },
+      highlightOverlay: (detId) => {
+        state.aiSelectedId = detId;
+        renderAiFindings();
+      },
+      measureOverlay: (det) => {
+        snapCaliperToDetection(det);
+      },
+      sendBlobToCompare: (blob, label) => {
+        if (!blob) return;
+        loadCompareRefFromBlobOrImage(blob, label || 'Chat Ref');
+        setMode('compare');
+      },
+      setMode,
+      showToast,
+      syncCanvas: () => syncCanvasSize(),
+    };
+
     bindEvents();
     syncCanvasSize();
     updateViewFitUI();
@@ -5998,6 +6071,9 @@
     setMeasureTool(state.measureTool);
     setInspectTab(state.inspectTab);
     setMode('bench');
+    if (window.MicroScopeStudio?.init) {
+      await window.MicroScopeStudio.init();
+    }
     await refreshInspectionStore();
 
     registerServiceWorker();
@@ -6008,10 +6084,11 @@
     // Probe connected USB UVC devices
     const devices = await refreshDeviceList();
     if (devices.length > 0 && devices.some((d) => UVC_LABEL_RE.test(d.label || ''))) {
-      connectCamera({ silentError: true });
+      await connectCamera({ silentError: true });
     } else {
       setStatus('standby', 'STANDBY');
     }
+    window.MicroScopeStudio?.refreshTelemetry?.();
   }
 
   init();

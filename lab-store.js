@@ -8,8 +8,10 @@
   'use strict';
 
   const DB_NAME = 'microscope_x4_lab_db';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const STORE_NAME = 'inspections';
+  const CHAT_STORE = 'chat_threads';
+  const STUDY_STORE = 'study_cards';
 
   let dbPromise = null;
 
@@ -27,6 +29,17 @@
           const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
           store.createIndex('createdAt', 'createdAt', { unique: false });
           store.createIndex('status', 'status', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(CHAT_STORE)) {
+          const chatStore = db.createObjectStore(CHAT_STORE, { keyPath: 'id' });
+          chatStore.createIndex('updatedAt', 'updatedAt', { unique: false });
+          chatStore.createIndex('createdAt', 'createdAt', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(STUDY_STORE)) {
+          const studyStore = db.createObjectStore(STUDY_STORE, { keyPath: 'id' });
+          studyStore.createIndex('updatedAt', 'updatedAt', { unique: false });
+          studyStore.createIndex('createdAt', 'createdAt', { unique: false });
+          studyStore.createIndex('status', 'status', { unique: false });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -351,6 +364,206 @@
     return filename;
   }
 
+  // =========================================================================
+  // EE Studio Threads & Study Deck Persistence (v3.1.0)
+  // =========================================================================
+  async function saveChatThread(thread) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(CHAT_STORE, 'readwrite');
+      const store = tx.objectStore(CHAT_STORE);
+      const now = new Date().toISOString();
+      const item = {
+        id: thread.id || `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: thread.title || 'New Board Chat',
+        boardTag: thread.boardTag || '',
+        createdAt: thread.createdAt || now,
+        updatedAt: now,
+        totalTokens: Number(thread.totalTokens) || 0,
+        totalCostUsd: Number(thread.totalCostUsd) || 0,
+        messages: Array.isArray(thread.messages) ? thread.messages : [],
+      };
+      store.put(item);
+      tx.oncomplete = () => resolve(item);
+      tx.onerror = () => reject(tx.error || new Error('Failed to save chat thread'));
+    });
+  }
+
+  async function listChatThreads() {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(CHAT_STORE, 'readonly');
+      const req = tx.objectStore(CHAT_STORE).getAll();
+      req.onsuccess = () => {
+        const list = (req.result || []).sort((a, b) =>
+          String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt))
+        );
+        resolve(list);
+      };
+      req.onerror = () => reject(req.error || new Error('Failed to list chat threads'));
+    });
+  }
+
+  async function deleteChatThread(id) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(CHAT_STORE, 'readwrite');
+      tx.objectStore(CHAT_STORE).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Failed to delete chat thread'));
+    });
+  }
+
+  async function saveStudyCard(card) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STUDY_STORE, 'readwrite');
+      const store = tx.objectStore(STUDY_STORE);
+      const now = new Date().toISOString();
+      const item = {
+        id: card.id || `card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: card.title || 'Component Study Card',
+        category: card.category || 'SMD / Bench',
+        summary: card.summary || '',
+        testTip: card.testTip || '',
+        status: ['new', 'learning', 'mastered'].includes(card.status) ? card.status : 'new',
+        thumbDataUrl: card.thumbDataUrl || '',
+        sourceBlob: card.sourceBlob || null,
+        boardTag: card.boardTag || '',
+        createdAt: card.createdAt || now,
+        updatedAt: now,
+      };
+      store.put(item);
+      tx.oncomplete = () => resolve(item);
+      tx.onerror = () => reject(tx.error || new Error('Failed to save study card'));
+    });
+  }
+
+  async function listStudyCards() {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STUDY_STORE, 'readonly');
+      const req = tx.objectStore(STUDY_STORE).getAll();
+      req.onsuccess = () => {
+        const list = (req.result || []).sort((a, b) =>
+          String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt))
+        );
+        resolve(list);
+      };
+      req.onerror = () => reject(req.error || new Error('Failed to list study cards'));
+    });
+  }
+
+  async function deleteStudyCard(id) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STUDY_STORE, 'readwrite');
+      tx.objectStore(STUDY_STORE).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Failed to delete study card'));
+    });
+  }
+
+  async function exportChatNotebookHtml(thread) {
+    if (!thread || !Array.isArray(thread.messages) || thread.messages.length === 0) {
+      throw new Error('No messages in this board chat to export');
+    }
+
+    const msgHtmlBlocks = await Promise.all(
+      thread.messages.map(async (m) => {
+        const isUser = m.role === 'user';
+        const imgs = [];
+        const otherFiles = [];
+        for (const att of m.attachments || []) {
+          if (att.kind === 'image') {
+            const url = att.blob ? await blobToDataUrl(att.blob) : (att.thumbDataUrl || '');
+            if (url) imgs.push(`<figure class="att-img"><img src="${url}" alt="${escHtml(att.name)}" /><figcaption>${escHtml(att.name)}</figcaption></figure>`);
+          } else {
+            otherFiles.push(`<span class="att-file">${escHtml(att.name)}</span>`);
+          }
+        }
+        const metaStr = isUser
+          ? escHtml(m.mode ? String(m.mode).toUpperCase() : 'ENGINEER')
+          : `${escHtml(String(m.mode || 'EE AI').toUpperCase())} · ${escHtml(m.modelUsed || '')} · $${Number(m.cost?.costUsd || 0).toFixed(4)}`;
+
+        return `<article class="turn ${isUser ? 'turn-user' : 'turn-ai'}">
+          <div class="turn-head"><span>${isUser ? 'Engineer' : 'EE Studio AI'}</span><span class="mono">${metaStr}</span></div>
+          ${imgs.length ? `<div class="att-grid">${imgs.join('')}</div>` : ''}
+          ${otherFiles.length ? `<div class="att-files">${otherFiles.join(' ')}</div>` : ''}
+          <pre class="msg-pre">${escHtml(m.text || '')}</pre>
+        </article>`;
+      })
+    );
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escHtml(thread.title || 'EE Notebook')}</title>
+  <style>
+    body { margin:0; padding:24px; background:#0B0C0E; color:#F2F3F5; font-family:system-ui,-apple-system,sans-serif; line-height:1.5; }
+    .mono { font-family:ui-monospace,monospace; font-size:11px; color:#9DA3B0; }
+    .wrap { max-width:900px; margin:0 auto; }
+    header { border-bottom:2px solid #FA5804; padding-bottom:12px; margin-bottom:20px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+    h1 { margin:0; font-size:20px; }
+    .turn { background:#14171D; border:1px solid #222630; border-radius:8px; padding:14px; margin-bottom:14px; page-break-inside:avoid; }
+    .turn-user { border-left:3px solid #FA5804; }
+    .turn-ai { border-left:3px solid #22D3EE; }
+    .turn-head { display:flex; justify-content:space-between; font-weight:700; font-size:12px; margin-bottom:8px; color:#FA5804; }
+    .turn-ai .turn-head { color:#22D3EE; }
+    .att-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:8px; margin-bottom:10px; }
+    .att-img { margin:0; }
+    .att-img img { width:100%; border-radius:6px; border:1px solid #323746; }
+    .att-img figcaption { font-size:11px; color:#9DA3B0; margin-top:3px; }
+    .att-files { margin-bottom:8px; }
+    .att-file { display:inline-block; padding:2px 7px; border-radius:4px; background:#0E1014; border:1px solid #323746; font-size:11px; margin-right:4px; }
+    .msg-pre { white-space:pre-wrap; word-break:break-word; font-family:inherit; margin:0; font-size:13.5px; }
+    @media print { body { background:#fff; color:#111; } .turn { background:#fff; border-color:#ccc; } .mono { color:#555; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div><h1>${escHtml(thread.title || 'MicroScope X4 — EE Studio Notebook')}</h1><div class="mono">Board: ${escHtml(thread.boardTag || 'Unassigned')} · ${thread.messages.length} turns · $${Number(thread.totalCostUsd || 0).toFixed(4)}</div></div>
+      <div class="mono">${escHtml(String(thread.updatedAt || '').replace('T', ' ').slice(0, 19))}</div>
+    </header>
+    ${msgHtmlBlocks.join('\n')}
+  </div>
+</body>
+</html>`;
+
+    const filename = `ee-notebook-${formatStampForFile()}.html`;
+    triggerBlobDownload(new Blob([html], { type: 'text/html;charset=utf-8' }), filename);
+    return filename;
+  }
+
+  function exportChatNotebookMd(thread) {
+    if (!thread || !Array.isArray(thread.messages) || thread.messages.length === 0) {
+      throw new Error('No messages in this board chat to export');
+    }
+    const lines = [
+      `# ${thread.title || 'EE Studio Engineering Notebook'}`,
+      '',
+      `- **Board Tag:** ${thread.boardTag || 'Unassigned'}`,
+      `- **Updated:** ${String(thread.updatedAt || '').replace('T', ' ').slice(0, 19)}`,
+      `- **Estimated Spend:** $${Number(thread.totalCostUsd || 0).toFixed(4)} (${Number(thread.totalTokens || 0).toLocaleString()} tokens)`,
+      '',
+      '---',
+      '',
+    ];
+    thread.messages.forEach((m) => {
+      const role = m.role === 'user' ? 'Engineer' : `EE Studio AI (${m.mode || 'diagnose'} · ${m.modelUsed || ''})`;
+      lines.push(`## ${role}`);
+      if (m.attachments && m.attachments.length) {
+        lines.push(`*Attachments: ${m.attachments.map((a) => a.name).join(', ')}*`, '');
+      }
+      lines.push(m.text || '', '', '---', '');
+    });
+    const filename = `ee-notebook-${formatStampForFile()}.md`;
+    triggerBlobDownload(new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' }), filename);
+    return filename;
+  }
+
   window.MicroScopeStore = {
     saveInspection,
     listInspections,
@@ -358,5 +571,13 @@
     clearAllInspections,
     exportHtmlReport,
     exportMarkdownReport,
+    saveChatThread,
+    listChatThreads,
+    deleteChatThread,
+    saveStudyCard,
+    listStudyCards,
+    deleteStudyCard,
+    exportChatNotebookHtml,
+    exportChatNotebookMd,
   };
 })();

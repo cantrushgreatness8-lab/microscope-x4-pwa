@@ -1,5 +1,5 @@
 /* MicroScope X4 — Offline-First Service Worker */
-const CACHE_NAME = 'microscope-x4-v3.0.0';
+const CACHE_NAME = 'microscope-x4-v3.1.0';
 
 const PRECACHE_ASSETS = [
   './',
@@ -9,6 +9,7 @@ const PRECACHE_ASSETS = [
   './ai-client.js',
   './lab-store.js',
   './voice-io.js',
+  './ee-chat.js',
   './app.js',
   './manifest.json',
   './icon.svg',
