@@ -44,6 +44,11 @@
     lastVideoTime: -1,
     lastFrameTick: 0,
     frozen: false,
+    rawSourceWidth: 1280,
+    rawSourceHeight: 720,
+    rotation: 0,
+    flipH: false,
+    flipV: false,
 
     // Viewport & Digital Zoom/Pan
     viewportWidth: 0,
@@ -55,10 +60,13 @@
     viewFitMode: 'auto', // 'auto' | 'fill' | 'fit'
     frameRevision: 0,
 
-    // Tool Mode
-    mode: 'pan', // 'pan' | 'caliper' | 'calibrate' | 'ai'
+    // Tool Mode & Subtabs
+    mode: 'bench', // 'bench' | 'measure' | 'compare' | 'inspect'
+    measureTool: 'line', // 'line' | 'pitch' | 'circle' | 'calibrate'
+    pitchPins: 5,
+    inspectTab: 'qc', // 'qc' | 'copilot' | 'brain'
 
-    // Calibration (keyed by "${sourceWidth}x${sourceHeight}")
+    // Calibration (keyed canonically by maxxMin)
     calProfiles: {},
     calPins: {
       a: { x: 384, y: 360 },
@@ -72,14 +80,46 @@
     },
     pinnedCalipers: [],
 
-    // Overlays & Filters
+    // Overlays, Filters & Image Tuning
     showCrosshair: true,
     showGrid: false,
-    filter: 'normal', // 'normal' | 'grayscale' | 'edge'
+    showFocusMeter: true,
+    focusScore: 0,
+    focusPeak: 1,
+    lastFocusTick: 0,
+    filter: 'normal', // 'normal' | 'grayscale' | 'edge' | 'peaking'
     edgeGain: 1.6,
+    antiGlare: 0,
+    contrast: 1.0,
+    brightness: 0,
     burnIn: true,
 
-    // Google AI Pro · Board Lab State
+    // Golden-Board Compare
+    compare: {
+      active: false,
+      mode: 'split', // 'split' | 'blend' | 'blink'
+      splitX: 0.5,
+      opacity: 0.5,
+      blinkOn: false,
+      blinkTimer: null,
+      offsetX: 0,
+      offsetY: 0,
+      scale: 1.0,
+      refLabel: '',
+    },
+
+    // Video Clip Recording
+    recording: {
+      active: false,
+      recorder: null,
+      chunks: [],
+      startedAt: 0,
+      timer: null,
+      autoStopTimer: null,
+      mimeType: '',
+    },
+
+    // AI Board Lab & Copilot State
     aiConfig: null,
     boardTagIsAuto: true,
     aiBusy: false,
@@ -112,7 +152,7 @@
 
     // Pointer / Gesture Interaction
     pointers: new Map(),
-    dragTarget: null, // null | 'pan' | { kind: 'cal', key: 'a'|'b' } | { kind: 'caliper', index: -1|number, key: 'p1'|'p2' }
+    dragTarget: null,
     dragLastClient: null,
     pointerDownOrigin: null,
     pinchState: null,
@@ -130,8 +170,14 @@
   const dom = {
     video: document.getElementById('uvcVideo'),
     canvas: document.getElementById('viewportCanvas'),
+
+    // Topbar & Camera Hardware Modal
+    cameraModalBtn: document.getElementById('cameraModalBtn'),
     statusBadge: document.getElementById('statusBadge'),
     statusLabel: document.getElementById('statusLabel'),
+    topbarCamMeta: document.getElementById('topbarCamMeta'),
+    cameraModal: document.getElementById('cameraModal'),
+    closeCameraModalBtn: document.getElementById('closeCameraModalBtn'),
     srcUsbBtn: document.getElementById('srcUsbBtn'),
     srcRearBtn: document.getElementById('srcRearBtn'),
     srcFrontBtn: document.getElementById('srcFrontBtn'),
@@ -149,18 +195,34 @@
     calStatusValue: document.getElementById('calStatusValue'),
     toggleDockBtn: document.getElementById('toggleDockBtn'),
 
+    // Stage HUD & Quick Action Bar
     hudRes: document.getElementById('hudRes'),
     hudFps: document.getElementById('hudFps'),
     hudZoom: document.getElementById('hudZoom'),
+    hudFocusChip: document.getElementById('hudFocusChip'),
+    hudFocusBarFill: document.getElementById('hudFocusBarFill'),
+    hudFocusVal: document.getElementById('hudFocusVal'),
+    hudOrient: document.getElementById('hudOrient'),
     hudFilter: document.getElementById('hudFilter'),
     hudFrozen: document.getElementById('hudFrozen'),
+    hudRec: document.getElementById('hudRec'),
+    hudRecTime: document.getElementById('hudRecTime'),
     torchBtn: document.getElementById('torchBtn'),
     torchBtnLabel: document.getElementById('torchBtnLabel'),
+    quickRotateBtn: document.getElementById('quickRotateBtn'),
     freezeBtn: document.getElementById('freezeBtn'),
     freezeBtnLabel: document.getElementById('freezeBtnLabel'),
     viewFitBtn: document.getElementById('viewFitBtn'),
     viewFitLabel: document.getElementById('viewFitLabel'),
     resetViewBtn: document.getElementById('resetViewBtn'),
+
+    stageActionBar: document.getElementById('stageActionBar'),
+    stageZoomOutBtn: document.getElementById('stageZoomOutBtn'),
+    stageZoomReadout: document.getElementById('stageZoomReadout'),
+    stageZoomInBtn: document.getElementById('stageZoomInBtn'),
+    stageCaptureBtn: document.getElementById('stageCaptureBtn'),
+    stageRecBtn: document.getElementById('stageRecBtn'),
+    stageCopilotQuickBtn: document.getElementById('stageCopilotQuickBtn'),
 
     cameraOverlay: document.getElementById('cameraOverlay'),
     overlayTitle: document.getElementById('overlayTitle'),
@@ -173,14 +235,71 @@
     shutterFlash: document.getElementById('shutterFlash'),
     toast: document.getElementById('toast'),
 
-    modePanBtn: document.getElementById('modePanBtn'),
-    modeCaliperBtn: document.getElementById('modeCaliperBtn'),
-    modeCalibrateBtn: document.getElementById('modeCalibrateBtn'),
-    modeAiBtn: document.getElementById('modeAiBtn'),
+    // 4-Workspace Mode Rail & Contextual Drawer Panes
+    modeRail: document.getElementById('modeRail'),
+    modeBenchBtn: document.getElementById('modeBenchBtn'),
+    modeMeasureBtn: document.getElementById('modeMeasureBtn'),
+    modeCompareBtn: document.getElementById('modeCompareBtn'),
+    modeInspectBtn: document.getElementById('modeInspectBtn'),
+    instrumentDock: document.getElementById('instrumentDock'),
+    dockTitle: document.getElementById('dockTitle'),
     modeHint: document.getElementById('modeHint'),
+    dockCloseBtn: document.getElementById('dockCloseBtn'),
+    benchPane: document.getElementById('benchPane'),
+    measurePane: document.getElementById('measurePane'),
+    comparePane: document.getElementById('comparePane'),
+    inspectPane: document.getElementById('inspectPane'),
 
-    // AI Lab Panel
+    // Bench Pane Controls
+    orientReadout: document.getElementById('orientReadout'),
+    rotCwBtn: document.getElementById('rotCwBtn'),
+    rot180Btn: document.getElementById('rot180Btn'),
+    flipHBtn: document.getElementById('flipHBtn'),
+    flipVBtn: document.getElementById('flipVBtn'),
+    orientResetBtn: document.getElementById('orientResetBtn'),
+    tuneResetBtn: document.getElementById('tuneResetBtn'),
+    antiGlareSlider: document.getElementById('antiGlareSlider'),
+    antiGlareVal: document.getElementById('antiGlareVal'),
+    contrastSlider: document.getElementById('contrastSlider'),
+    contrastVal: document.getElementById('contrastVal'),
+    brightnessSlider: document.getElementById('brightnessSlider'),
+    brightnessVal: document.getElementById('brightnessVal'),
+    focusMeterRow: document.getElementById('focusMeterRow'),
+    focusScoreVal: document.getElementById('focusScoreVal'),
+    focusMeterBarFill: document.getElementById('focusMeterBarFill'),
+    focusMeterToggle: document.getElementById('focusMeterToggle'),
+    benchCopilotBtn: document.getElementById('benchCopilotBtn'),
+    benchCheckBtn: document.getElementById('benchCheckBtn'),
+
+    // Compare Pane Controls
+    compareStatusChip: document.getElementById('compareStatusChip'),
+    compareSnapRefBtn: document.getElementById('compareSnapRefBtn'),
+    compareLoadFileBtn: document.getElementById('compareLoadFileBtn'),
+    compareFileInput: document.getElementById('compareFileInput'),
+    compareFromLogBtn: document.getElementById('compareFromLogBtn'),
+    compareClearBtn: document.getElementById('compareClearBtn'),
+    compareModeSplitBtn: document.getElementById('compareModeSplitBtn'),
+    compareModeBlendBtn: document.getElementById('compareModeBlendBtn'),
+    compareModeBlinkBtn: document.getElementById('compareModeBlinkBtn'),
+    compareOpacityRow: document.getElementById('compareOpacityRow'),
+    compareOpacitySlider: document.getElementById('compareOpacitySlider'),
+    compareOpacityVal: document.getElementById('compareOpacityVal'),
+    nudgeUpBtn: document.getElementById('nudgeUpBtn'),
+    nudgeLeftBtn: document.getElementById('nudgeLeftBtn'),
+    nudgeResetBtn: document.getElementById('nudgeResetBtn'),
+    nudgeRightBtn: document.getElementById('nudgeRightBtn'),
+    nudgeDownBtn: document.getElementById('nudgeDownBtn'),
+    nudgeScaleOutBtn: document.getElementById('nudgeScaleOutBtn'),
+    nudgeScaleVal: document.getElementById('nudgeScaleVal'),
+    nudgeScaleInBtn: document.getElementById('nudgeScaleInBtn'),
+
+    // Inspect Subtabs & AI Lab Panel
+    inspectTabQcBtn: document.getElementById('inspectTabQcBtn'),
+    inspectTabCopilotBtn: document.getElementById('inspectTabCopilotBtn'),
+    inspectTabBrainBtn: document.getElementById('inspectTabBrainBtn'),
     aiPanel: document.getElementById('aiPanel'),
+    copilotSubPane: document.getElementById('copilotSubPane'),
+    brainSubPane: document.getElementById('brainSubPane'),
     aiOpenSettingsLink: document.getElementById('aiOpenSettingsLink'),
     boardTagInput: document.getElementById('boardTagInput'),
     stagePreBtn: document.getElementById('stagePreBtn'),
@@ -275,13 +394,23 @@
     exportMistakesBtn: document.getElementById('exportMistakesBtn'),
     saveTeachBrainBtn: document.getElementById('saveTeachBrainBtn'),
 
+    // Measure Metrology Pane
+    mToolLineBtn: document.getElementById('mToolLineBtn'),
+    mToolPitchBtn: document.getElementById('mToolPitchBtn'),
+    mToolCircleBtn: document.getElementById('mToolCircleBtn'),
+    mToolCalBtn: document.getElementById('mToolCalBtn'),
     caliperPanel: document.getElementById('caliperPanel'),
     caliperCalNote: document.getElementById('caliperCalNote'),
     caliperPrimaryVal: document.getElementById('caliperPrimaryVal'),
     caliperSecondaryVal: document.getElementById('caliperSecondaryVal'),
+    smdMatchBadge: document.getElementById('smdMatchBadge'),
     caliperDx: document.getElementById('caliperDx'),
     caliperDy: document.getElementById('caliperDy'),
     caliperAngle: document.getElementById('caliperAngle'),
+    pitchControls: document.getElementById('pitchControls'),
+    pitchMinusBtn: document.getElementById('pitchMinusBtn'),
+    pitchCountVal: document.getElementById('pitchCountVal'),
+    pitchPlusBtn: document.getElementById('pitchPlusBtn'),
     pinCaliperBtn: document.getElementById('pinCaliperBtn'),
     centerCaliperBtn: document.getElementById('centerCaliperBtn'),
     clearCaliperBtn: document.getElementById('clearCaliperBtn'),
@@ -307,6 +436,7 @@
     filterNormalBtn: document.getElementById('filterNormalBtn'),
     filterGrayBtn: document.getElementById('filterGrayBtn'),
     filterEdgeBtn: document.getElementById('filterEdgeBtn'),
+    filterPeakBtn: document.getElementById('filterPeakBtn'),
     edgeControls: document.getElementById('edgeControls'),
     edgeGainSlider: document.getElementById('edgeGainSlider'),
     edgeGainVal: document.getElementById('edgeGainVal'),
@@ -330,8 +460,17 @@
   const copilotCapCtx = copilotCapCanvas.getContext('2d');
   const motionCanvas = document.createElement('canvas');
   const motionCtx = motionCanvas.getContext('2d', { willReadFrequently: true });
+  const orientedCanvas = document.createElement('canvas');
+  const orientedCtx = orientedCanvas.getContext('2d');
+  const focusCanvas = document.createElement('canvas');
+  const focusCtx = focusCanvas.getContext('2d', { willReadFrequently: true });
+  const compareRefCanvas = document.createElement('canvas');
+  const compareRefCtx = compareRefCanvas.getContext('2d');
 
   let lumaBuffer = new Uint8Array(0);
+  const focusLuma = new Uint8Array(240 * 135);
+  const antiGlareLut = new Uint8Array(256);
+  let lastLutKey = '';
   let demoCacheKey = '';
 
   // =========================================================================
@@ -361,8 +500,15 @@
         if (typeof p.autoReconnect === 'boolean') state.autoReconnect = p.autoReconnect;
         if (typeof p.showCrosshair === 'boolean') state.showCrosshair = p.showCrosshair;
         if (typeof p.showGrid === 'boolean') state.showGrid = p.showGrid;
-        if (['normal', 'grayscale', 'edge'].includes(p.filter)) state.filter = p.filter;
+        if (typeof p.showFocusMeter === 'boolean') state.showFocusMeter = p.showFocusMeter;
+        if (['normal', 'grayscale', 'edge', 'peaking'].includes(p.filter)) state.filter = p.filter;
         if (typeof p.edgeGain === 'number' && p.edgeGain >= 0.5 && p.edgeGain <= 4.0) state.edgeGain = p.edgeGain;
+        if ([0, 90, 180, 270].includes(p.rotation)) state.rotation = p.rotation;
+        if (typeof p.flipH === 'boolean') state.flipH = p.flipH;
+        if (typeof p.flipV === 'boolean') state.flipV = p.flipV;
+        if (typeof p.antiGlare === 'number' && p.antiGlare >= 0 && p.antiGlare <= 100) state.antiGlare = p.antiGlare;
+        if (typeof p.contrast === 'number' && p.contrast >= 0.5 && p.contrast <= 2.5) state.contrast = p.contrast;
+        if (typeof p.brightness === 'number' && p.brightness >= -60 && p.brightness <= 60) state.brightness = p.brightness;
         if (typeof p.burnIn === 'boolean') state.burnIn = p.burnIn;
       }
     } catch {
@@ -393,8 +539,15 @@
           autoReconnect: state.autoReconnect,
           showCrosshair: state.showCrosshair,
           showGrid: state.showGrid,
+          showFocusMeter: state.showFocusMeter,
           filter: state.filter,
           edgeGain: state.edgeGain,
+          rotation: state.rotation,
+          flipH: state.flipH,
+          flipV: state.flipV,
+          antiGlare: state.antiGlare,
+          contrast: state.contrast,
+          brightness: state.brightness,
           burnIn: state.burnIn,
         })
       );
@@ -404,11 +557,17 @@
   }
 
   function activeResProfileKey() {
-    return `${state.sourceWidth}x${state.sourceHeight}`;
+    const hi = Math.max(state.sourceWidth, state.sourceHeight);
+    const lo = Math.min(state.sourceWidth, state.sourceHeight);
+    return `${hi}x${lo}`;
   }
 
   function getActiveCalibration() {
-    return state.calProfiles[activeResProfileKey()] || null;
+    return (
+      state.calProfiles[activeResProfileKey()] ||
+      state.calProfiles[`${state.sourceWidth}x${state.sourceHeight}`] ||
+      null
+    );
   }
 
   function getPxPerMm() {
@@ -435,6 +594,8 @@
 
     const showOverlay = status === 'standby' || status === 'error';
     dom.cameraOverlay.classList.toggle('hidden', !showOverlay);
+    updateTopbarMeta();
+    updateFocusMeterUI();
   }
 
   function updateSourceDimensions(width, height) {
@@ -449,11 +610,13 @@
     if (sourceCanvas.width !== width || sourceCanvas.height !== height) {
       sourceCanvas.width = width;
       sourceCanvas.height = height;
-      freezeCanvas.width = width;
-      freezeCanvas.height = height;
       filterCanvas.width = width;
       filterCanvas.height = height;
       lumaBuffer = new Uint8Array(width * height);
+    }
+    if (freezeCanvas.width !== width || freezeCanvas.height !== height) {
+      freezeCanvas.width = width;
+      freezeCanvas.height = height;
     }
 
     if (changed) {
@@ -605,6 +768,7 @@
     dom.srcUsbBtn.classList.toggle('active', state.cameraSource === 'usb');
     dom.srcRearBtn.classList.toggle('active', state.cameraSource === 'rear');
     dom.srcFrontBtn.classList.toggle('active', state.cameraSource === 'front');
+    updateTopbarMeta();
   }
 
   function updateTorchUI() {
@@ -942,7 +1106,7 @@
 
     const actualW = dom.video.videoWidth || res.width;
     const actualH = dom.video.videoHeight || res.height;
-    updateSourceDimensions(actualW, actualH);
+    updateRawDimensions(actualW, actualH);
     setFrozen(false);
     const liveTag = state.cameraSource === 'usb' ? 'USB LIVE' : state.cameraSource === 'rear' ? 'REAR CAM' : 'FRONT CAM';
     setStatus('live', liveTag);
@@ -961,7 +1125,7 @@
     dom.demoModeBtn.setAttribute('aria-pressed', 'true');
 
     const res = RESOLUTIONS[state.resolutionKey] || RESOLUTIONS['1280x720'];
-    updateSourceDimensions(res.width, res.height);
+    updateRawDimensions(res.width, res.height);
     setFrozen(false);
     setStatus('demo', 'TEST SLIDE');
     updateViewFitUI();
@@ -970,8 +1134,8 @@
   }
 
   function renderDemoSlideToBuffer() {
-    const w = state.sourceWidth;
-    const h = state.sourceHeight;
+    const w = state.rawSourceWidth || 1280;
+    const h = state.rawSourceHeight || 720;
     const key = `${w}x${h}`;
     if (demoCacheKey === key) return;
     demoCacheKey = key;
@@ -1197,29 +1361,168 @@
   }
 
   // =========================================================================
-  // Real-Time Image Processing Filters (SPEC §2.3)
+  // Orientation, Real-Time Tuning, Focus Peaking & Compare (v3.0.0)
   // =========================================================================
-  function acquireActiveFrame() {
-    const w = state.sourceWidth;
-    const h = state.sourceHeight;
+  function getOrientedDimensions(rawW, rawH) {
+    if (state.rotation === 90 || state.rotation === 270) {
+      return { width: rawH, height: rawW };
+    }
+    return { width: rawW, height: rawH };
+  }
 
+  function updateRawDimensions(rawW, rawH) {
+    if (!rawW || !rawH) return;
+    state.rawSourceWidth = rawW;
+    state.rawSourceHeight = rawH;
+    const eff = getOrientedDimensions(rawW, rawH);
+    updateSourceDimensions(eff.width, eff.height);
+    updateTopbarMeta();
+  }
+
+  function rotateFrozenBuffer(deltaDeg, toggleFlipH, toggleFlipV) {
+    if (!state.frozen || !freezeCanvas.width || !freezeCanvas.height) return;
+    const oldW = freezeCanvas.width;
+    const oldH = freezeCanvas.height;
+    const swap = deltaDeg === 90 || deltaDeg === 270;
+    const newW = swap ? oldH : oldW;
+    const newH = swap ? oldW : oldH;
+
+    orientedCanvas.width = newW;
+    orientedCanvas.height = newH;
+    orientedCtx.save();
+    orientedCtx.clearRect(0, 0, newW, newH);
+    orientedCtx.translate(newW / 2, newH / 2);
+    if (deltaDeg) orientedCtx.rotate((deltaDeg * Math.PI) / 180);
+    if (toggleFlipH) orientedCtx.scale(-1, 1);
+    if (toggleFlipV) orientedCtx.scale(1, -1);
+    orientedCtx.drawImage(freezeCanvas, -oldW / 2, -oldH / 2, oldW, oldH);
+    orientedCtx.restore();
+
+    freezeCanvas.width = newW;
+    freezeCanvas.height = newH;
+    freezeCtx.drawImage(orientedCanvas, 0, 0, newW, newH);
+  }
+
+  function setOrientation({ rotation = state.rotation, flipH = state.flipH, flipV = state.flipV } = {}) {
+    const nextRot = ((rotation % 360) + 360) % 360;
+    const deltaDeg = ((nextRot - state.rotation) + 360) % 360;
+    const flipHChanged = flipH !== state.flipH;
+    const flipVChanged = flipV !== state.flipV;
+
+    if (state.frozen) {
+      rotateFrozenBuffer(deltaDeg, flipHChanged, flipVChanged);
+    }
+
+    state.rotation = nextRot;
+    state.flipH = Boolean(flipH);
+    state.flipV = Boolean(flipV);
+
+    const eff = getOrientedDimensions(state.rawSourceWidth || 1280, state.rawSourceHeight || 720);
+    updateSourceDimensions(eff.width, eff.height);
+    state.frameRevision++;
+    updateOrientationUI();
+    savePrefs();
+  }
+
+  function rotateClockwise90() {
+    setOrientation({ rotation: (state.rotation + 90) % 360 });
+    showToast(`Rotated ${state.rotation}°`);
+  }
+
+  function updateOrientationUI() {
+    const parts = [];
+    if (state.rotation !== 0) parts.push(`${state.rotation}°`);
+    if (state.flipH) parts.push('H');
+    if (state.flipV) parts.push('V');
+    const summary = parts.length ? parts.join('·') : '0°';
+
+    if (dom.orientReadout) dom.orientReadout.textContent = summary;
+    if (dom.hudOrient) {
+      dom.hudOrient.classList.toggle('hidden', parts.length === 0);
+      dom.hudOrient.textContent = summary;
+    }
+    if (dom.rot180Btn) dom.rot180Btn.classList.toggle('active', state.rotation === 180);
+    if (dom.flipHBtn) {
+      dom.flipHBtn.classList.toggle('active', state.flipH);
+      dom.flipHBtn.setAttribute('aria-pressed', String(state.flipH));
+    }
+    if (dom.flipVBtn) {
+      dom.flipVBtn.classList.toggle('active', state.flipV);
+      dom.flipVBtn.setAttribute('aria-pressed', String(state.flipV));
+    }
+    if (dom.quickRotateBtn) {
+      dom.quickRotateBtn.classList.toggle('active', state.rotation !== 0 || state.flipH || state.flipV);
+    }
+  }
+
+  function updateTuningUI() {
+    if (dom.antiGlareSlider) dom.antiGlareSlider.value = String(state.antiGlare);
+    if (dom.antiGlareVal) dom.antiGlareVal.textContent = `${state.antiGlare}%`;
+    if (dom.contrastSlider) dom.contrastSlider.value = String(state.contrast);
+    if (dom.contrastVal) dom.contrastVal.textContent = `${state.contrast.toFixed(2)}×`;
+    if (dom.brightnessSlider) dom.brightnessSlider.value = String(state.brightness);
+    if (dom.brightnessVal) dom.brightnessVal.textContent = `${state.brightness > 0 ? '+' : ''}${state.brightness}`;
+    state.frameRevision++;
+  }
+
+  function rebuildTuningLut() {
+    const key = `${state.brightness}|${state.contrast}|${state.antiGlare}`;
+    if (key === lastLutKey) return;
+    lastLutKey = key;
+
+    const c = state.contrast;
+    const b = state.brightness;
+    const glareK = state.antiGlare / 100;
+    const knee = 172;
+
+    for (let i = 0; i < 256; i++) {
+      let v = (i - 128) * c + 128 + b;
+      if (glareK > 0 && v > knee) {
+        const excess = v - knee;
+        v = knee + excess * (1 - glareK * 0.68);
+      }
+      antiGlareLut[i] = v <= 0 ? 0 : v >= 255 ? 255 : v | 0;
+    }
+  }
+
+  function acquireActiveFrame() {
     if (state.frozen) {
       return freezeCanvas;
     }
 
+    let raw = null;
     if (state.demoMode) {
       renderDemoSlideToBuffer();
-      return demoCacheCanvas;
-    }
-
-    if (state.status === 'live' && dom.video.readyState >= 2 && dom.video.videoWidth > 0) {
-      if (dom.video.videoWidth !== w || dom.video.videoHeight !== h) {
-        updateSourceDimensions(dom.video.videoWidth, dom.video.videoHeight);
+      raw = demoCacheCanvas;
+    } else if (state.status === 'live' && dom.video.readyState >= 2 && dom.video.videoWidth > 0) {
+      if (dom.video.videoWidth !== state.rawSourceWidth || dom.video.videoHeight !== state.rawSourceHeight) {
+        updateRawDimensions(dom.video.videoWidth, dom.video.videoHeight);
       }
-      return dom.video;
+      raw = dom.video;
     }
 
-    return null;
+    if (!raw) return null;
+
+    if (state.rotation === 0 && !state.flipH && !state.flipV) {
+      return raw;
+    }
+
+    const ew = state.sourceWidth;
+    const eh = state.sourceHeight;
+    const rw = state.rawSourceWidth || ew;
+    const rh = state.rawSourceHeight || eh;
+    if (orientedCanvas.width !== ew || orientedCanvas.height !== eh) {
+      orientedCanvas.width = ew;
+      orientedCanvas.height = eh;
+    }
+    orientedCtx.save();
+    orientedCtx.clearRect(0, 0, ew, eh);
+    orientedCtx.translate(ew / 2, eh / 2);
+    orientedCtx.rotate((state.rotation * Math.PI) / 180);
+    orientedCtx.scale(state.flipH ? -1 : 1, state.flipV ? -1 : 1);
+    orientedCtx.drawImage(raw, -rw / 2, -rh / 2, rw, rh);
+    orientedCtx.restore();
+    return orientedCanvas;
   }
 
   const lastFilterMeta = {
@@ -1227,6 +1530,7 @@
     videoTime: -1,
     filter: '',
     gain: 0,
+    tuneKey: '',
     w: 0,
     h: 0,
     revision: -1,
@@ -1234,16 +1538,18 @@
 
   function applyFilter(rawFrame) {
     if (!rawFrame) return null;
-    if (state.filter === 'normal') return rawFrame;
+    if (state.filter === 'normal' && state.antiGlare === 0) return rawFrame;
 
     const w = state.sourceWidth;
     const h = state.sourceHeight;
-    const vidTime = rawFrame instanceof HTMLVideoElement ? rawFrame.currentTime : -1;
+    const tuneKey = `${state.brightness}|${state.contrast}|${state.antiGlare}`;
+    const vidTime = (!state.frozen && !state.demoMode && dom.video) ? dom.video.currentTime : -1;
     if (
       lastFilterMeta.frame === rawFrame &&
       lastFilterMeta.videoTime === vidTime &&
       lastFilterMeta.filter === state.filter &&
       lastFilterMeta.gain === state.edgeGain &&
+      lastFilterMeta.tuneKey === tuneKey &&
       lastFilterMeta.w === w &&
       lastFilterMeta.h === h &&
       lastFilterMeta.revision === state.frameRevision
@@ -1251,12 +1557,27 @@
       return filterCanvas;
     }
 
+    if (filterCanvas.width !== w || filterCanvas.height !== h) {
+      filterCanvas.width = w;
+      filterCanvas.height = h;
+    }
     filterCtx.drawImage(rawFrame, 0, 0, w, h);
     const imgData = filterCtx.getImageData(0, 0, w, h);
     const data = imgData.data;
 
-    if (state.filter === 'grayscale') {
-      // Rec.709 luminance + crisp lab contrast boost
+    rebuildTuningLut();
+    const hasTune = state.antiGlare > 0 || state.brightness !== 0 || Math.abs(state.contrast - 1) > 0.01;
+    if (hasTune) {
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] = antiGlareLut[data[i]];
+        data[i + 1] = antiGlareLut[data[i + 1]];
+        data[i + 2] = antiGlareLut[data[i + 2]];
+      }
+    }
+
+    if (state.filter === 'normal') {
+      filterCtx.putImageData(imgData, 0, 0);
+    } else if (state.filter === 'grayscale') {
       const contrast = 1.18;
       for (let i = 0; i < data.length; i += 4) {
         let y = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
@@ -1268,20 +1589,7 @@
         data[i + 3] = 255;
       }
       filterCtx.putImageData(imgData, 0, 0);
-      Object.assign(lastFilterMeta, {
-        frame: rawFrame,
-        videoTime: vidTime,
-        filter: state.filter,
-        gain: state.edgeGain,
-        w,
-        h,
-        revision: state.frameRevision,
-      });
-      return filterCanvas;
-    }
-
-    if (state.filter === 'edge') {
-      // 3x3 Sobel High-Contrast Edge Detection (SPEC §2.3)
+    } else if (state.filter === 'edge' || state.filter === 'peaking') {
       if (lumaBuffer.length !== w * h) {
         lumaBuffer = new Uint8Array(w * h);
       }
@@ -1290,66 +1598,327 @@
       }
 
       const gain = state.edgeGain;
-      // Clear border pixels to deep lab black
-      for (let x = 0; x < w; x++) {
-        const top = x * 4;
-        const bot = ((h - 1) * w + x) * 4;
-        data[top] = data[top + 1] = data[top + 2] = 10;
-        data[bot] = data[bot + 1] = data[bot + 2] = 10;
-      }
+      if (state.filter === 'edge') {
+        for (let x = 0; x < w; x++) {
+          const top = x * 4;
+          const bot = ((h - 1) * w + x) * 4;
+          data[top] = data[top + 1] = data[top + 2] = 10;
+          data[bot] = data[bot + 1] = data[bot + 2] = 10;
+        }
+        for (let y = 1; y < h - 1; y++) {
+          const row = y * w;
+          const rowUp = row - w;
+          const rowDn = row + w;
+          const leftIdx = row * 4;
+          const rightIdx = (row + w - 1) * 4;
+          data[leftIdx] = data[leftIdx + 1] = data[leftIdx + 2] = 10;
+          data[rightIdx] = data[rightIdx + 1] = data[rightIdx + 2] = 10;
 
-      for (let y = 1; y < h - 1; y++) {
-        const row = y * w;
-        const rowUp = row - w;
-        const rowDn = row + w;
+          for (let x = 1; x < w - 1; x++) {
+            const tl = lumaBuffer[rowUp + x - 1];
+            const tc = lumaBuffer[rowUp + x];
+            const tr = lumaBuffer[rowUp + x + 1];
+            const ml = lumaBuffer[row + x - 1];
+            const mr = lumaBuffer[row + x + 1];
+            const bl = lumaBuffer[rowDn + x - 1];
+            const bc = lumaBuffer[rowDn + x];
+            const br = lumaBuffer[rowDn + x + 1];
 
-        const leftIdx = row * 4;
-        const rightIdx = (row + w - 1) * 4;
-        data[leftIdx] = data[leftIdx + 1] = data[leftIdx + 2] = 10;
-        data[rightIdx] = data[rightIdx + 1] = data[rightIdx + 2] = 10;
+            const gx = -tl + tr - (ml << 1) + (mr << 1) - bl + br;
+            const gy = -tl - (tc << 1) - tr + bl + (bc << 1) + br;
+            let mag = ((gx < 0 ? -gx : gx) + (gy < 0 ? -gy : gy)) * 0.5 * gain;
+            if (mag < 18) mag = 0;
+            else if (mag > 255) mag = 255;
 
-        for (let x = 1; x < w - 1; x++) {
-          const tl = lumaBuffer[rowUp + x - 1];
-          const tc = lumaBuffer[rowUp + x];
-          const tr = lumaBuffer[rowUp + x + 1];
-          const ml = lumaBuffer[row + x - 1];
-          const mr = lumaBuffer[row + x + 1];
-          const bl = lumaBuffer[rowDn + x - 1];
-          const bc = lumaBuffer[rowDn + x];
-          const br = lumaBuffer[rowDn + x + 1];
-
-          const gx = -tl + tr - (ml << 1) + (mr << 1) - bl + br;
-          const gy = -tl - (tc << 1) - tr + bl + (bc << 1) + br;
-          let mag = ((gx < 0 ? -gx : gx) + (gy < 0 ? -gy : gy)) * 0.5 * gain;
-
-          // Noise floor suppression for crisp industrial high-contrast edges
-          if (mag < 18) mag = 0;
-          else if (mag > 255) mag = 255;
-
-          const out = (row + x) * 4;
-          const v = mag | 0;
-          // Deep obsidian background with crisp bright-white / warm-orange peak edge highlight
-          data[out] = v > 190 ? 255 : Math.min(255, 10 + v);
-          data[out + 1] = v > 190 ? Math.min(255, 195 + ((v - 190) * 0.9)) : Math.min(255, 10 + (v * 0.92));
-          data[out + 2] = v > 190 ? Math.min(255, 165 + ((v - 190) * 1.1)) : Math.min(255, 12 + (v * 0.85));
-          data[out + 3] = 255;
+            const out = (row + x) * 4;
+            const v = mag | 0;
+            data[out] = v > 190 ? 255 : Math.min(255, 10 + v);
+            data[out + 1] = v > 190 ? Math.min(255, 195 + ((v - 190) * 0.9)) : Math.min(255, 10 + (v * 0.92));
+            data[out + 2] = v > 190 ? Math.min(255, 165 + ((v - 190) * 1.1)) : Math.min(255, 12 + (v * 0.85));
+            data[out + 3] = 255;
+          }
+        }
+      } else {
+        // Focus Peaking: highlight crisp edges in vivid green over live color image
+        const thresh = Math.max(24, 92 / gain);
+        for (let y = 1; y < h - 1; y++) {
+          const row = y * w;
+          const rowUp = row - w;
+          const rowDn = row + w;
+          for (let x = 1; x < w - 1; x++) {
+            const gx = -lumaBuffer[row + x - 1] + lumaBuffer[row + x + 1];
+            const gy = -lumaBuffer[rowUp + x] + lumaBuffer[rowDn + x];
+            const mag = (gx < 0 ? -gx : gx) + (gy < 0 ? -gy : gy);
+            if (mag > thresh) {
+              const out = (row + x) * 4;
+              data[out] = Math.min(255, data[out] * 0.35 + 16);
+              data[out + 1] = 245;
+              data[out + 2] = Math.min(255, data[out + 2] * 0.35 + 75);
+            }
+          }
         }
       }
-
       filterCtx.putImageData(imgData, 0, 0);
-      Object.assign(lastFilterMeta, {
-        frame: rawFrame,
-        videoTime: vidTime,
-        filter: state.filter,
-        gain: state.edgeGain,
-        w,
-        h,
-        revision: state.frameRevision,
-      });
-      return filterCanvas;
     }
 
-    return rawFrame;
+    Object.assign(lastFilterMeta, {
+      frame: rawFrame,
+      videoTime: vidTime,
+      filter: state.filter,
+      gain: state.edgeGain,
+      tuneKey,
+      w,
+      h,
+      revision: state.frameRevision,
+    });
+    return filterCanvas;
+  }
+
+  function updateFocusMeterUI() {
+    const active = state.status === 'live' || state.demoMode;
+    if (dom.hudFocusChip) {
+      dom.hudFocusChip.classList.toggle('hidden', !state.showFocusMeter || !active);
+    }
+    const pct = active ? Math.min(100, Math.round((state.focusScore / Math.max(18, state.focusPeak)) * 100)) : 0;
+    const isSharp = active && state.focusScore >= 22 && pct >= 76;
+
+    if (dom.hudFocusBarFill) dom.hudFocusBarFill.style.width = `${pct}%`;
+    if (dom.hudFocusVal) dom.hudFocusVal.textContent = active ? String(Math.round(state.focusScore)) : '--';
+    if (dom.hudFocusChip) dom.hudFocusChip.classList.toggle('is-sharp', isSharp);
+
+    if (dom.focusMeterBarFill) {
+      dom.focusMeterBarFill.style.width = `${pct}%`;
+      dom.focusMeterBarFill.classList.toggle('is-sharp', isSharp);
+    }
+    if (dom.focusScoreVal) dom.focusScoreVal.textContent = active ? `${Math.round(state.focusScore)}` : '--';
+  }
+
+  function updateFocusMeter(rawFrame, now) {
+    if (!rawFrame || state.frozen || now - state.lastFocusTick < 350) return;
+    if (!state.showFocusMeter && state.mode !== 'bench') return;
+    state.lastFocusTick = now;
+
+    const fw = 240;
+    const fh = 135;
+    if (focusCanvas.width !== fw || focusCanvas.height !== fh) {
+      focusCanvas.width = fw;
+      focusCanvas.height = fh;
+    }
+    focusCtx.drawImage(rawFrame, 0, 0, fw, fh);
+    const data = focusCtx.getImageData(0, 0, fw, fh).data;
+    const n = fw * fh;
+    const gray = focusLuma;
+    for (let p = 0, i = 0; p < n; p++, i += 4) {
+      gray[p] = (77 * data[i] + 150 * data[i + 1] + 29 * data[i + 2]) >> 8;
+    }
+
+    let sum = 0;
+    let sumSq = 0;
+    let count = 0;
+    for (let y = 1; y < fh - 1; y += 2) {
+      const row = y * fw;
+      for (let x = 1; x < fw - 1; x += 2) {
+        const lap = gray[row - fw + x] + gray[row + fw + x] + gray[row + x - 1] + gray[row + x + 1] - 4 * gray[row + x];
+        sum += lap;
+        sumSq += lap * lap;
+        count++;
+      }
+    }
+    if (count > 0) {
+      const mean = sum / count;
+      const variance = Math.max(0, sumSq / count - mean * mean);
+      state.focusScore = Math.round((variance * 0.45) * 10) / 10;
+      state.focusPeak = Math.max(state.focusScore, state.focusPeak * 0.992, 24);
+      updateFocusMeterUI();
+    }
+  }
+
+  // =========================================================================
+  // Golden-Board A/B Compare Controller ($0 Visual Verification)
+  // =========================================================================
+  function clearCompareBlink() {
+    clearInterval(state.compare.blinkTimer);
+    state.compare.blinkTimer = null;
+    state.compare.blinkOn = false;
+  }
+
+  function updateCompareUI() {
+    const c = state.compare;
+    if (dom.compareStatusChip) {
+      dom.compareStatusChip.textContent = c.active ? (c.refLabel || 'REF ACTIVE').slice(0, 14).toUpperCase() : 'NO REF';
+      dom.compareStatusChip.classList.toggle('is-speaking', c.active);
+    }
+    if (dom.compareModeSplitBtn) dom.compareModeSplitBtn.classList.toggle('active', c.mode === 'split');
+    if (dom.compareModeBlendBtn) dom.compareModeBlendBtn.classList.toggle('active', c.mode === 'blend');
+    if (dom.compareModeBlinkBtn) dom.compareModeBlinkBtn.classList.toggle('active', c.mode === 'blink');
+    if (dom.compareOpacityRow) dom.compareOpacityRow.classList.toggle('hidden', c.mode !== 'blend');
+    if (dom.nudgeScaleVal) dom.nudgeScaleVal.textContent = `${c.scale.toFixed(2)}×`;
+    if (state.mode === 'compare' && dom.modeHint) {
+      dom.modeHint.textContent = c.active ? (c.mode === 'split' ? 'SWIPE DIVIDER' : c.mode.toUpperCase()) : 'LOAD REF';
+    }
+  }
+
+  function setCompareMode(cmpMode) {
+    state.compare.mode = ['split', 'blend', 'blink'].includes(cmpMode) ? cmpMode : 'split';
+    clearCompareBlink();
+    if (state.compare.active && state.compare.mode === 'blink') {
+      state.compare.blinkOn = true;
+      state.compare.blinkTimer = setInterval(() => {
+        state.compare.blinkOn = !state.compare.blinkOn;
+      }, 750);
+    }
+    updateCompareUI();
+  }
+
+  function captureCompareRefFromLive() {
+    const frame = acquireActiveFrame() || lastProcessedFrame;
+    if (!frame) {
+      showToast('No active camera frame to capture as Reference');
+      return;
+    }
+    compareRefCanvas.width = state.sourceWidth;
+    compareRefCanvas.height = state.sourceHeight;
+    compareRefCtx.drawImage(frame, 0, 0, state.sourceWidth, state.sourceHeight);
+    state.compare.active = true;
+    state.compare.offsetX = 0;
+    state.compare.offsetY = 0;
+    state.compare.scale = 1.0;
+    state.compare.refLabel = 'Live Ref';
+    setCompareMode(state.compare.mode);
+    showToast('Captured Reference Board — drag cyan divider to compare');
+  }
+
+  function loadCompareRefFromBlobOrImage(blobOrFile, label = 'Golden Ref') {
+    const url = URL.createObjectURL(blobOrFile);
+    const img = new Image();
+    img.onload = () => {
+      const rw = state.sourceWidth || 1280;
+      const rh = state.sourceHeight || 720;
+      compareRefCanvas.width = rw;
+      compareRefCanvas.height = rh;
+      compareRefCtx.fillStyle = '#060708';
+      compareRefCtx.fillRect(0, 0, rw, rh);
+      const fitScale = Math.min(rw / img.naturalWidth, rh / img.naturalHeight);
+      const dw = img.naturalWidth * fitScale;
+      const dh = img.naturalHeight * fitScale;
+      compareRefCtx.drawImage(img, (rw - dw) / 2, (rh - dh) / 2, dw, dh);
+      URL.revokeObjectURL(url);
+
+      state.compare.active = true;
+      state.compare.offsetX = 0;
+      state.compare.offsetY = 0;
+      state.compare.scale = 1.0;
+      state.compare.refLabel = label;
+      setCompareMode(state.compare.mode);
+      showToast(`Loaded Golden Ref (${label})`);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      showToast('Could not decode reference image');
+    };
+    img.src = url;
+  }
+
+  function clearCompareRef() {
+    clearCompareBlink();
+    state.compare.active = false;
+    state.compare.refLabel = '';
+    state.compare.offsetX = 0;
+    state.compare.offsetY = 0;
+    state.compare.scale = 1.0;
+    updateCompareUI();
+    showToast('Reference board overlay cleared');
+  }
+
+  function drawCompareOverlay(c, t) {
+    const cmp = state.compare;
+    if (!cmp.active || !compareRefCanvas.width || !compareRefCanvas.height) return;
+
+    const dw = t.sw * t.scale * cmp.scale;
+    const dh = t.sh * t.scale * cmp.scale;
+    const dx = t.vw / 2 + state.panX + cmp.offsetX * t.scale - dw / 2;
+    const dy = t.vh / 2 + state.panY + cmp.offsetY * t.scale - dh / 2;
+
+    c.save();
+    if (cmp.mode === 'split') {
+      const sx = Math.round(t.vw * cmp.splitX);
+      c.save();
+      c.beginPath();
+      c.rect(0, 0, sx, t.vh);
+      c.clip();
+      c.fillStyle = '#060708';
+      c.fillRect(0, 0, sx, t.vh);
+      c.imageSmoothingEnabled = state.zoom < 4.5;
+      c.drawImage(compareRefCanvas, dx, dy, dw, dh);
+      c.restore();
+
+      // Cyan divider line + touch drag knob
+      c.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+      c.lineWidth = 4;
+      c.beginPath();
+      c.moveTo(sx + 0.5, 0);
+      c.lineTo(sx + 0.5, t.vh);
+      c.stroke();
+
+      c.strokeStyle = '#22D3EE';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(sx + 0.5, 0);
+      c.lineTo(sx + 0.5, t.vh);
+      c.stroke();
+
+      const cy = t.vh / 2;
+      c.fillStyle = '#0E1014';
+      c.strokeStyle = '#22D3EE';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(sx, cy, 14, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+
+      c.fillStyle = '#22D3EE';
+      c.font = '700 9px ui-monospace, monospace';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText('◀▶', sx, cy + 0.5);
+
+      // REF / LIVE labels
+      c.font = '800 10px ui-monospace, monospace';
+      if (sx > 54) {
+        c.fillStyle = 'rgba(11, 12, 14, 0.85)';
+        c.fillRect(sx - 44, 52, 36, 18);
+        c.fillStyle = '#22D3EE';
+        c.fillText('REF', sx - 26, 61);
+      }
+      if (t.vw - sx > 58) {
+        c.fillStyle = 'rgba(11, 12, 14, 0.85)';
+        c.fillRect(sx + 8, 52, 38, 18);
+        c.fillStyle = '#22C55E';
+        c.fillText('LIVE', sx + 27, 61);
+      }
+    } else if (cmp.mode === 'blend') {
+      c.globalAlpha = cmp.opacity;
+      c.imageSmoothingEnabled = state.zoom < 4.5;
+      c.drawImage(compareRefCanvas, dx, dy, dw, dh);
+      c.globalAlpha = 1;
+    } else if (cmp.mode === 'blink') {
+      if (cmp.blinkOn) {
+        c.imageSmoothingEnabled = state.zoom < 4.5;
+        c.drawImage(compareRefCanvas, dx, dy, dw, dh);
+      }
+      c.font = '800 10.5px ui-monospace, monospace';
+      const tag = cmp.blinkOn ? 'BLINK: REF' : 'BLINK: LIVE';
+      c.fillStyle = 'rgba(11, 12, 14, 0.9)';
+      c.strokeStyle = cmp.blinkOn ? '#22D3EE' : '#22C55E';
+      c.lineWidth = 1.2;
+      c.fillRect(t.vw / 2 - 46, 52, 92, 20);
+      c.strokeRect(t.vw / 2 - 46, 52, 92, 20);
+      c.fillStyle = cmp.blinkOn ? '#22D3EE' : '#22C55E';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(tag, t.vw / 2, 62);
+    }
+    c.restore();
   }
 
   // =========================================================================
@@ -1367,7 +1936,7 @@
         : null;
 
     // Clear stage
-    targetCtx.fillStyle = '#070708';
+    targetCtx.fillStyle = '#060708';
     targetCtx.fillRect(0, 0, vw, vh);
 
     // Draw live / filtered source image
@@ -1377,9 +1946,26 @@
       const drawX = vw / 2 + state.panX - drawW / 2;
       const drawY = vh / 2 + state.panY - drawH / 2;
 
+      const useGpuFilter =
+        state.filter === 'normal' &&
+        state.antiGlare === 0 &&
+        (state.brightness !== 0 || Math.abs(state.contrast - 1) > 0.01);
+
+      targetCtx.save();
       targetCtx.imageSmoothingEnabled = state.zoom < 4.5;
       targetCtx.imageSmoothingQuality = 'high';
+      if (useGpuFilter && 'filter' in targetCtx) {
+        const bPct = Math.max(20, Math.round(100 + state.brightness * 1.5));
+        const cPct = Math.round(state.contrast * 100);
+        targetCtx.filter = `brightness(${bPct}%) contrast(${cPct}%)`;
+      }
       targetCtx.drawImage(drawableFrame, drawX, drawY, drawW, drawH);
+      targetCtx.restore();
+    }
+
+    // 0. Golden-Board A/B Compare Overlay
+    if (state.compare.active) {
+      drawCompareOverlay(targetCtx, transform);
     }
 
     // 1. Millimeter Grid Overlay
@@ -1410,10 +1996,12 @@
         secondary: '#FFB38A',
         labelPrefix: `M${idx + 1}`,
         isActive: false,
+        tool: seg.tool || 'line',
+        pitchPins: seg.pitchPins || 5,
       });
     });
 
-    if (state.mode === 'caliper') {
+    if (state.mode === 'measure' && state.measureTool !== 'calibrate') {
       drawMeasurementSegment(
         targetCtx,
         transform,
@@ -1424,12 +2012,14 @@
           secondary: '#FFFFFF',
           labelPrefix: '',
           isActive: true,
+          tool: state.measureTool,
+          pitchPins: state.pitchPins,
         }
       );
     }
 
     // 5. Two-Point Calibration Pins
-    if (includeCalibrationOverlay && state.mode === 'calibrate') {
+    if (includeCalibrationOverlay && state.mode === 'measure' && state.measureTool === 'calibrate') {
       drawCalibrationSegment(targetCtx, transform);
     }
 
@@ -1793,10 +2383,40 @@
     const v1 = sourceToViewport(srcP1.x, srcP1.y, t);
     const v2 = sourceToViewport(srcP2.x, srcP2.y, t);
     const distPx = Math.hypot(srcP2.x - srcP1.x, srcP2.y - srcP1.y);
-    const fmt = formatDistance(distPx);
-    const label = opts.labelPrefix ? `${opts.labelPrefix}: ${fmt.primary}` : fmt.primary;
+    const tool = opts.tool || 'line';
+    const pins = Math.max(2, opts.pitchPins || 5);
+
+    let mainText;
+    if (tool === 'pitch') {
+      const pFmt = formatDistance(distPx / (pins - 1));
+      mainText = `P=${pFmt.primary} (${pins}p)`;
+    } else if (tool === 'circle') {
+      mainText = `Ø ${formatDistance(distPx).primary}`;
+    } else {
+      mainText = formatDistance(distPx).primary;
+    }
+    const label = opts.labelPrefix ? `${opts.labelPrefix}: ${mainText}` : mainText;
 
     c.save();
+
+    if (tool === 'circle') {
+      const mx = (v1.x + v2.x) / 2;
+      const my = (v1.y + v2.y) / 2;
+      const rad = Math.max(2, Math.hypot(v2.x - v1.x, v2.y - v1.y) / 2);
+      c.strokeStyle = 'rgba(0, 0, 0, 0.75)';
+      c.lineWidth = 3.5;
+      c.beginPath();
+      c.arc(mx, my, rad, 0, Math.PI * 2);
+      c.stroke();
+
+      c.strokeStyle = opts.color;
+      c.lineWidth = opts.isActive ? 2 : 1.5;
+      c.setLineDash([5, 4]);
+      c.beginPath();
+      c.arc(mx, my, rad, 0, Math.PI * 2);
+      c.stroke();
+      c.setLineDash([]);
+    }
 
     // High-contrast backing line
     c.strokeStyle = 'rgba(0, 0, 0, 0.8)';
@@ -1814,7 +2434,7 @@
     c.lineTo(v2.x, v2.y);
     c.stroke();
 
-    // Perpendicular end-caps
+    // Perpendicular end-caps & pitch intermediate pin ticks
     const ang = Math.atan2(v2.y - v1.y, v2.x - v1.x);
     const perpX = -Math.sin(ang) * 7;
     const perpY = Math.cos(ang) * 7;
@@ -1823,6 +2443,15 @@
     c.lineTo(v1.x + perpX, v1.y + perpY);
     c.moveTo(v2.x - perpX, v2.y - perpY);
     c.lineTo(v2.x + perpX, v2.y + perpY);
+    if (tool === 'pitch' && pins > 2) {
+      for (let i = 1; i < pins - 1; i++) {
+        const k = i / (pins - 1);
+        const ix = v1.x + (v2.x - v1.x) * k;
+        const iy = v1.y + (v2.y - v1.y) * k;
+        c.moveTo(ix - perpX * 0.72, iy - perpY * 0.72);
+        c.lineTo(ix + perpX * 0.72, iy + perpY * 0.72);
+      }
+    }
     c.stroke();
 
     const p1Side = v1.x <= v2.x ? 'left' : 'right';
@@ -1938,7 +2567,7 @@
     }
 
     const x = 14;
-    const y = t.vh - 18;
+    const y = t.vw <= 720 ? t.vh - 64 : t.vh - 18;
     const boxW = Math.max(barWidthCss + 16, 124);
 
     c.fillStyle = 'rgba(13, 13, 15, 0.82)';
@@ -2072,6 +2701,7 @@
     const rawFrame = acquireActiveFrame();
     if (rawFrame) {
       lastProcessedFrame = applyFilter(rawFrame);
+      updateFocusMeter(rawFrame, now);
     }
 
     const transform = getTransform();
@@ -2110,7 +2740,7 @@
     const hitRadius = pointerType === 'touch' ? 38 : 24;
     const t = getTransform();
 
-    if (state.mode === 'calibrate') {
+    if (state.mode === 'measure' && state.measureTool === 'calibrate') {
       for (const key of ['a', 'b']) {
         const vp = sourceToViewport(state.calPins[key].x, state.calPins[key].y, t);
         if (Math.hypot(localPt.x - vp.x, localPt.y - vp.y) <= hitRadius) {
@@ -2119,7 +2749,7 @@
       }
     }
 
-    if (state.mode === 'caliper') {
+    if (state.mode === 'measure' && state.measureTool !== 'calibrate') {
       for (const key of ['p1', 'p2']) {
         const vp = sourceToViewport(state.activeCaliper[key].x, state.activeCaliper[key].y, t);
         if (Math.hypot(localPt.x - vp.x, localPt.y - vp.y) <= hitRadius) {
@@ -2166,6 +2796,16 @@
     }
 
     if (state.pointers.size === 1) {
+      if (state.compare.active && state.compare.mode === 'split' && state.viewportWidth > 0) {
+        const splitScreenX = state.compare.splitX * state.viewportWidth;
+        if (Math.abs(local.x - splitScreenX) <= (evt.pointerType === 'touch' ? 36 : 24)) {
+          state.dragTarget = 'compare_split';
+          state.dragLastClient = local;
+          state.pointerDownOrigin = local;
+          return;
+        }
+      }
+
       const hit = hitTestPins(local, evt.pointerType);
       if (hit) {
         state.dragTarget = hit;
@@ -2203,7 +2843,10 @@
 
     // Single pointer drag
     if (state.pointers.size === 1 && state.dragTarget) {
-      if (state.dragTarget === 'pan') {
+      if (state.dragTarget === 'compare_split') {
+        const vw = Math.max(1, state.viewportWidth);
+        state.compare.splitX = Math.max(0.05, Math.min(0.95, local.x / vw));
+      } else if (state.dragTarget === 'pan') {
         if (state.dragLastClient) {
           state.panX += local.x - state.dragLastClient.x;
           state.panY += local.y - state.dragLastClient.y;
@@ -2345,7 +2988,7 @@
       if (burnIn) {
         drawScene(expCtx, exportTransform, lastProcessedFrame, {
           includeLoupe: false,
-          includeCalibration: state.mode === 'calibrate',
+          includeCalibration: state.mode === 'measure' && state.measureTool === 'calibrate',
         });
       } else {
         expCtx.fillStyle = '#070708';
@@ -2421,6 +3064,115 @@
     }, 'image/png');
   }
 
+  function updateRecordingUI() {
+    const active = state.recording.active;
+    if (dom.stageRecBtn) {
+      dom.stageRecBtn.classList.toggle('active', active);
+      dom.stageRecBtn.setAttribute('aria-pressed', String(active));
+    }
+    if (dom.hudRec) {
+      dom.hudRec.classList.toggle('hidden', !active);
+    }
+    if (active && dom.hudRecTime) {
+      const sec = Math.max(0, Math.floor((Date.now() - state.recording.startedAt) / 1000));
+      const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+      const ss = String(sec % 60).padStart(2, '0');
+      dom.hudRecTime.textContent = `${mm}:${ss}`;
+    }
+  }
+
+  function stopClipRecording() {
+    clearInterval(state.recording.timer);
+    state.recording.timer = null;
+    clearTimeout(state.recording.autoStopTimer);
+    state.recording.autoStopTimer = null;
+
+    if (state.recording.recorder && state.recording.recorder.state !== 'inactive') {
+      try {
+        state.recording.recorder.stop();
+      } catch {
+        // Ignore stop errors
+      }
+    }
+    state.recording.active = false;
+    updateRecordingUI();
+  }
+
+  function toggleClipRecording() {
+    if (state.recording.active) {
+      stopClipRecording();
+      return;
+    }
+    if (typeof MediaRecorder === 'undefined' || !dom.canvas || !dom.canvas.captureStream) {
+      showToast('Video clip recording is not supported in this browser');
+      return;
+    }
+
+    const mimeCandidates = [
+      'video/webm;codecs=vp9',
+      'video/webm;codecs=vp8',
+      'video/webm',
+      'video/mp4',
+    ];
+    const pickedMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+
+    try {
+      const stream = dom.canvas.captureStream(30);
+      const recorder = pickedMime ? new MediaRecorder(stream, { mimeType: pickedMime }) : new MediaRecorder(stream);
+      state.recording.chunks = [];
+      state.recording.mimeType = pickedMime || recorder.mimeType || 'video/webm';
+      state.recording.recorder = recorder;
+      state.recording.startedAt = Date.now();
+      state.recording.active = true;
+
+      recorder.ondataavailable = (evt) => {
+        if (evt.data && evt.data.size > 0) {
+          state.recording.chunks.push(evt.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const chunks = state.recording.chunks;
+        state.recording.chunks = [];
+        stream.getTracks().forEach((t) => t.stop());
+        if (!chunks.length) return;
+        const type = state.recording.mimeType;
+        const ext = type.includes('mp4') ? 'mp4' : 'webm';
+        const now = new Date();
+        const pad2 = (n) => String(n).padStart(2, '0');
+        const stamp =
+          `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}-` +
+          `${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+        const filename = `microscope-x4-clip-${stamp}.${ext}`;
+        const blob = new Blob(chunks, { type });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        showToast(`Saved ${filename}`);
+      };
+
+      recorder.start(500);
+      state.recording.timer = setInterval(updateRecordingUI, 250);
+      state.recording.autoStopTimer = setTimeout(() => {
+        if (state.recording.active) {
+          stopClipRecording();
+          showToast('Recording auto-saved at 60s limit');
+        }
+      }, 60000);
+      updateRecordingUI();
+      showToast('Recording rework clip (60s max)…');
+    } catch (err) {
+      state.recording.active = false;
+      updateRecordingUI();
+      showToast(`Recording failed: ${err.message || 'Unsupported'}`);
+    }
+  }
+
   function drawExportFooter(c, width, y, h) {
     const pxPerMm = getPxPerMm();
     const calText = pxPerMm ? `${pxPerMm.toFixed(1)} px/mm` : 'UNCALIBRATED';
@@ -2481,14 +3233,27 @@
     const calipers = [];
     state.pinnedCalipers.forEach((seg, idx) => {
       const distPx = Math.hypot(seg.p2.x - seg.p1.x, seg.p2.y - seg.p1.y);
-      calipers.push(`M${idx + 1}: ${formatDistance(distPx).primary}`);
+      if (seg.tool === 'pitch') {
+        const pins = Math.max(2, seg.pitchPins || 5);
+        calipers.push(`M${idx + 1}: Pitch ${formatDistance(distPx / (pins - 1)).primary} (${pins}p)`);
+      } else if (seg.tool === 'circle') {
+        calipers.push(`M${idx + 1}: Dia ${formatDistance(distPx).primary}`);
+      } else {
+        calipers.push(`M${idx + 1}: ${formatDistance(distPx).primary}`);
+      }
     });
-    if (state.mode === 'caliper') {
+    if (state.mode === 'measure' && state.measureTool !== 'calibrate') {
       const dPx = Math.hypot(
         state.activeCaliper.p2.x - state.activeCaliper.p1.x,
         state.activeCaliper.p2.y - state.activeCaliper.p1.y
       );
-      calipers.push(`Active: ${formatDistance(dPx).primary}`);
+      if (state.measureTool === 'pitch') {
+        calipers.push(`Active Pitch: ${formatDistance(dPx / Math.max(1, state.pitchPins - 1)).primary} (${state.pitchPins}p)`);
+      } else if (state.measureTool === 'circle') {
+        calipers.push(`Active Dia: ${formatDistance(dPx).primary}`);
+      } else {
+        calipers.push(`Active: ${formatDistance(dPx).primary}`);
+      }
     }
     return {
       boardProfile: state.aiConfig.boardProfile,
@@ -2553,6 +3318,9 @@
 
   function selectAiDetection(detId) {
     state.aiSelectedId = detId;
+    if (state.mode === 'inspect' && state.inspectTab !== 'qc') {
+      setInspectTab('qc');
+    }
     renderAiFindings();
     const card = dom.aiFindingsList.querySelector(`[data-det-id="${CSS.escape(detId)}"]`);
     if (card) {
@@ -2582,7 +3350,8 @@
       state.activeCaliper.p2.y - state.activeCaliper.p1.y
     );
     const fmt = formatDistance(distPx);
-    setMode('caliper');
+    setMeasureTool('line');
+    setMode('measure');
     showToast(`Snapped caliper to ${det.label}: ${fmt.primary}`);
   }
 
@@ -2851,7 +3620,8 @@
       rulerRes = window.MicroScopeAI.buildDemoInspection('auto_ruler', context);
     } else if (!navigator.onLine) {
       showToast('AI Ruler Cal requires internet (or drag pins A & B manually offline)');
-      setMode('calibrate');
+      setMeasureTool('calibrate');
+      setMode('measure');
       return;
     } else if (!state.aiConfig.apiKey?.trim()) {
       showToast('Add your Gemini API key in AI Setup to use AI Ruler Cal');
@@ -2877,7 +3647,8 @@
 
     if (!rulerRes || !rulerRes.found) {
       showToast('No metric ruler detected — align cyan pins A & B manually');
-      setMode('calibrate');
+      setMeasureTool('calibrate');
+      setMode('measure');
       return;
     }
 
@@ -2890,7 +3661,8 @@
       y: (rulerRes.pointB[0] / 1000) * state.sourceHeight,
     });
     dom.calMmInput.value = String(rulerRes.knownMm || 5);
-    setMode('calibrate');
+    setMeasureTool('calibrate');
+    setMode('measure');
     updateCalibrationUI();
     showToast(`AI aligned pins across ${rulerRes.knownMm} mm — verify & tap Save Cal`);
   }
@@ -3104,6 +3876,17 @@
     if (dom.stageCopilotCheckBtn) {
       dom.stageCopilotCheckBtn.disabled = c.busy;
     }
+    if (dom.stageCopilotQuickBtn) {
+      dom.stageCopilotQuickBtn.classList.toggle('active', c.active);
+      dom.stageCopilotQuickBtn.setAttribute('aria-pressed', String(c.active));
+    }
+    if (dom.benchCopilotBtn) {
+      dom.benchCopilotBtn.classList.toggle('active', c.active);
+      dom.benchCopilotBtn.textContent = c.active ? 'Stop Live Voice' : 'Start Live Voice';
+    }
+    if (dom.benchCheckBtn) {
+      dom.benchCheckBtn.disabled = c.busy;
+    }
   }
 
   function resetCopilotIdleTimer() {
@@ -3291,6 +4074,29 @@
         state.copilot.phase = 'speaking';
         updateCopilotUI();
         window.MicroScopeVoice.speak('Snapshot saved', {
+          onEnd: () => {
+            if (state.copilot.active) {
+              state.copilot.phase = 'listening';
+              updateCopilotUI();
+              scheduleCopilotListen(260);
+            }
+          },
+        });
+      } else {
+        scheduleCopilotListen(260);
+      }
+      return;
+    }
+    if (/\b(rotate|turn view|flip view|rotate camera)\b/.test(lower)) {
+      rotateClockwise90();
+      if (dom.copilotReplyBox) {
+        dom.copilotReplyBox.classList.remove('hidden');
+        dom.copilotReplyBox.textContent = `Command ($0): Rotated to ${state.rotation}°.`;
+      }
+      if (window.MicroScopeVoice) {
+        state.copilot.phase = 'speaking';
+        updateCopilotUI();
+        window.MicroScopeVoice.speak(`Rotated to ${state.rotation} degrees`, {
           onEnd: () => {
             if (state.copilot.active) {
               state.copilot.phase = 'listening';
@@ -3613,6 +4419,19 @@
     }
   }
 
+  function triggerCopilotQuickCheck() {
+    if (window.MicroScopeVoice) {
+      window.MicroScopeVoice.primeTts('');
+    }
+    if (state.copilot.active) {
+      resetCopilotIdleTimer();
+    }
+    runCopilotTurn({
+      question: 'Inspect the solder joints and SMD parts under the lens right now. Flag bridges, cold joints, misalignment, tombstoning, polarity or missing pads; say clean if all good.',
+      isWatchCheck: false,
+    });
+  }
+
   async function queueCurrentFrameOffline() {
     if (!lastProcessedFrame) {
       showToast('No active frame to queue');
@@ -3783,9 +4602,22 @@
           <div class="log-summary">${escapeHtml(rec.aiResult?.boardSummary || 'Queued offline — pending Gemini analysis')}</div>
         </div>
         <div class="log-actions">
+          <button type="button" class="btn btn-secondary btn-xs" data-ref-log="${escapeHtml(rec.id)}">Use Ref</button>
           <button type="button" class="btn btn-ghost btn-xs" data-del-log="${escapeHtml(rec.id)}">Delete</button>
         </div>
       `;
+
+      const refBtn = card.querySelector('[data-ref-log]');
+      refBtn.addEventListener('click', () => {
+        const blob = rec.rawImageBlob || rec.annotatedImageBlob;
+        if (!blob) {
+          showToast('No image stored for this entry');
+          return;
+        }
+        loadCompareRefFromBlobOrImage(blob, rec.boardTag || 'Log Ref');
+        closeAiLogModal();
+        setMode('compare');
+      });
 
       const delBtn = card.querySelector('[data-del-log]');
       delBtn.addEventListener('click', async () => {
@@ -3804,6 +4636,18 @@
 
   function closeAiLogModal() {
     dom.aiLogModal.classList.add('hidden');
+  }
+
+  function openCameraModal() {
+    if (dom.cameraModal) {
+      dom.cameraModal.classList.remove('hidden');
+    }
+  }
+
+  function closeCameraModal() {
+    if (dom.cameraModal) {
+      dom.cameraModal.classList.add('hidden');
+    }
   }
 
   async function exportLabReport(format) {
@@ -3825,41 +4669,150 @@
   }
 
   // =========================================================================
-  // UI Synchronization Functions
+  // UI Synchronization Functions (v3.0.0 Pro Workbench)
   // =========================================================================
-  function setMode(mode) {
+  function updateTopbarMeta() {
+    if (!dom.topbarCamMeta) return;
+    const srcTag = state.demoMode
+      ? 'SLIDE'
+      : state.cameraSource === 'usb'
+        ? 'USB'
+        : state.cameraSource === 'rear'
+          ? 'REAR'
+          : 'FRONT';
+    const shortH = Math.min(state.rawSourceWidth || state.sourceWidth, state.rawSourceHeight || state.sourceHeight);
+    dom.topbarCamMeta.textContent = `${srcTag} · ${shortH}p`;
+  }
+
+  function isPortraitLayout() {
+    return window.innerWidth <= 840 || window.innerHeight > window.innerWidth;
+  }
+
+  function setMode(requestedMode, { fromRail = false } = {}) {
+    let mode = requestedMode;
+    let calShortcut = false;
+    if (mode === 'pan') mode = 'bench';
+    else if (mode === 'caliper') mode = 'measure';
+    else if (mode === 'calibrate') {
+      mode = 'measure';
+      calShortcut = true;
+    } else if (mode === 'ai') {
+      mode = 'inspect';
+    }
+    if (!['bench', 'measure', 'compare', 'inspect'].includes(mode)) {
+      mode = 'bench';
+    }
+
+    if (fromRail && isPortraitLayout() && mode === state.mode && !calShortcut) {
+      const collapsed = document.body.classList.toggle('dock-collapsed');
+      if (dom.toggleDockBtn) dom.toggleDockBtn.setAttribute('aria-expanded', String(!collapsed));
+      setTimeout(syncCanvasSize, 30);
+      return;
+    }
+
+    document.body.classList.remove('dock-collapsed');
+    if (dom.toggleDockBtn) dom.toggleDockBtn.setAttribute('aria-expanded', 'true');
+    setTimeout(syncCanvasSize, 30);
+
     state.mode = mode;
 
     [
-      [dom.modePanBtn, 'pan'],
-      [dom.modeCaliperBtn, 'caliper'],
-      [dom.modeCalibrateBtn, 'calibrate'],
-      [dom.modeAiBtn, 'ai'],
+      [dom.modeBenchBtn, 'bench'],
+      [dom.modeMeasureBtn, 'measure'],
+      [dom.modeCompareBtn, 'compare'],
+      [dom.modeInspectBtn, 'inspect'],
     ].forEach(([btn, key]) => {
+      if (!btn) return;
       const active = key === mode;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-selected', String(active));
     });
 
-    dom.caliperPanel.classList.toggle('hidden', mode !== 'caliper');
-    dom.calibratePanel.classList.toggle('hidden', mode !== 'calibrate');
-    dom.aiPanel.classList.toggle('hidden', mode !== 'ai');
-    dom.canvas.classList.toggle('mode-crosshair', mode === 'caliper' || mode === 'calibrate');
+    if (dom.benchPane) dom.benchPane.classList.toggle('hidden', mode !== 'bench');
+    if (dom.measurePane) dom.measurePane.classList.toggle('hidden', mode !== 'measure');
+    if (dom.comparePane) dom.comparePane.classList.toggle('hidden', mode !== 'compare');
+    if (dom.inspectPane) dom.inspectPane.classList.toggle('hidden', mode !== 'inspect');
 
-    if (mode === 'pan') {
-      dom.modeHint.textContent = 'DRAG TO PAN';
-    } else if (mode === 'caliper') {
-      dom.modeHint.textContent = 'DRAG P1 / P2';
-      ensurePinsVisible(state.activeCaliper.p1, state.activeCaliper.p2, 'caliper');
-      updateCaliperUI();
-    } else if (mode === 'calibrate') {
-      dom.modeHint.textContent = 'ALIGN A & B';
+    if (calShortcut) {
+      setMeasureTool('calibrate');
+    }
+
+    dom.canvas.classList.toggle('mode-crosshair', mode === 'measure');
+
+    if (mode === 'bench') {
+      if (dom.dockTitle) dom.dockTitle.textContent = 'BENCH OPTICS';
+      if (dom.modeHint) dom.modeHint.textContent = 'DRAG TO PAN';
+    } else if (mode === 'measure') {
+      if (dom.dockTitle) dom.dockTitle.textContent = 'METROLOGY';
+      if (state.measureTool === 'calibrate') {
+        if (dom.modeHint) dom.modeHint.textContent = 'ALIGN A & B';
+        ensurePinsVisible(state.calPins.a, state.calPins.b, 'cal');
+        updateCalibrationUI();
+      } else {
+        if (dom.modeHint) dom.modeHint.textContent = state.measureTool === 'pitch' ? 'SPAN N LEADS' : state.measureTool === 'circle' ? 'SPAN PAD Ø' : 'DRAG P1 / P2';
+        ensurePinsVisible(state.activeCaliper.p1, state.activeCaliper.p2, 'caliper');
+        updateCaliperUI();
+      }
+    } else if (mode === 'compare') {
+      if (dom.dockTitle) dom.dockTitle.textContent = 'GOLDEN COMPARE';
+      if (dom.modeHint) dom.modeHint.textContent = state.compare.active ? 'SWIPE DIVIDER' : 'LOAD REF';
+      updateCompareUI();
+    } else if (mode === 'inspect') {
+      if (dom.dockTitle) dom.dockTitle.textContent = 'INSPECT & AI';
+      if (dom.modeHint) dom.modeHint.textContent = 'QC · COPILOT';
+      renderAiFindings();
+      updateCopilotUI();
+    }
+  }
+
+  function setMeasureTool(tool) {
+    const valid = ['line', 'pitch', 'circle', 'calibrate'].includes(tool) ? tool : 'line';
+    state.measureTool = valid;
+
+    [
+      [dom.mToolLineBtn, 'line'],
+      [dom.mToolPitchBtn, 'pitch'],
+      [dom.mToolCircleBtn, 'circle'],
+      [dom.mToolCalBtn, 'calibrate'],
+    ].forEach(([btn, key]) => {
+      if (btn) btn.classList.toggle('active', key === valid);
+    });
+
+    if (dom.caliperPanel) dom.caliperPanel.classList.toggle('hidden', valid === 'calibrate');
+    if (dom.calibratePanel) dom.calibratePanel.classList.toggle('hidden', valid !== 'calibrate');
+    if (dom.pitchControls) dom.pitchControls.classList.toggle('hidden', valid !== 'pitch');
+
+    if (valid === 'calibrate') {
+      if (state.mode === 'measure' && dom.modeHint) dom.modeHint.textContent = 'ALIGN A & B';
       ensurePinsVisible(state.calPins.a, state.calPins.b, 'cal');
       updateCalibrationUI();
-    } else if (mode === 'ai') {
-      dom.modeHint.textContent = 'AI BOARD LAB';
-      renderAiFindings();
+    } else {
+      if (state.mode === 'measure' && dom.modeHint) {
+        dom.modeHint.textContent = valid === 'pitch' ? 'SPAN N LEADS' : valid === 'circle' ? 'SPAN PAD Ø' : 'DRAG P1 / P2';
+      }
+      ensurePinsVisible(state.activeCaliper.p1, state.activeCaliper.p2, 'caliper');
+      updateCaliperUI();
     }
+  }
+
+  function setInspectTab(tab) {
+    const valid = ['qc', 'copilot', 'brain'].includes(tab) ? tab : 'qc';
+    state.inspectTab = valid;
+
+    [
+      [dom.inspectTabQcBtn, 'qc'],
+      [dom.inspectTabCopilotBtn, 'copilot'],
+      [dom.inspectTabBrainBtn, 'brain'],
+    ].forEach(([btn, key]) => {
+      if (!btn) return;
+      const active = key === valid;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+
+    if (dom.aiPanel) dom.aiPanel.classList.toggle('hidden', valid !== 'qc');
+    if (dom.copilotSubPane) dom.copilotSubPane.classList.toggle('hidden', valid !== 'copilot');
+    if (dom.brainSubPane) dom.brainSubPane.classList.toggle('hidden', valid !== 'brain');
   }
 
   function ensurePinsVisible(p1, p2, kind) {
@@ -3875,6 +4828,7 @@
     const zStr = `${state.zoom.toFixed(2)}×`;
     dom.zoomReadout.textContent = zStr;
     dom.hudZoom.textContent = `${state.zoom.toFixed(1)}×`;
+    if (dom.stageZoomReadout) dom.stageZoomReadout.textContent = `${state.zoom.toFixed(1)}×`;
     dom.zoomSlider.value = String(state.zoom);
 
     document.querySelectorAll('.zoom-presets .chip-btn').forEach((btn) => {
@@ -3912,6 +4866,76 @@
     }
   }
 
+  function matchSmdPackage(mm, tool) {
+    if (!Number.isFinite(mm) || mm <= 0) return '';
+    if (tool === 'pitch') {
+      const stdPitches = [
+        [0.40, '0.40 mm micro-QFN'],
+        [0.50, '0.50 mm QFN / LQFP'],
+        [0.65, '0.65 mm TSSOP / MSOP'],
+        [0.80, '0.80 mm QFP'],
+        [1.00, '1.00 mm Connector'],
+        [1.27, '1.27 mm SOIC / JTAG'],
+        [2.00, '2.00 mm JST PH'],
+        [2.54, '2.54 mm Header / DIP'],
+      ];
+      let best = null;
+      let bestErr = 0.09;
+      for (const [val, label] of stdPitches) {
+        const err = Math.abs(mm - val) / val;
+        if (err < bestErr) {
+          bestErr = err;
+          best = `≈ ${label}`;
+        }
+      }
+      return best || '';
+    }
+    if (tool === 'circle') {
+      const stdPads = [
+        [0.30, 'Ø 0.30 mm Via / Micro-BGA'],
+        [0.40, 'Ø 0.40 mm Via / 0.8-pitch BGA'],
+        [0.50, 'Ø 0.50 mm BGA Ball'],
+        [0.80, 'Ø 0.80 mm Test Pad'],
+        [1.00, 'Ø 1.00 mm Fiducial / Via'],
+        [1.50, 'Ø 1.50 mm Mounting / TH'],
+        [2.00, 'Ø 2.00 mm Lug / Screw'],
+      ];
+      let best = null;
+      let bestErr = 0.10;
+      for (const [val, label] of stdPads) {
+        const err = Math.abs(mm - val) / val;
+        if (err < bestErr) {
+          bestErr = err;
+          best = `≈ ${label}`;
+        }
+      }
+      return best || '';
+    }
+    const smdDims = [
+      [0.30, '0201 W / Trace (0.30mm)'],
+      [0.50, '0402 W (0.50mm)'],
+      [0.60, '0201 L (0.60mm)'],
+      [0.80, '0603 W (0.80mm)'],
+      [1.00, '0402 L (1.00mm)'],
+      [1.25, '0805 W (1.25mm)'],
+      [1.60, '0603 L / 1206 W (1.60mm)'],
+      [2.00, '0805 L (2.00mm)'],
+      [3.20, '1206 L / 2512 W (3.20mm)'],
+      [5.00, '2010 L (5.00mm)'],
+      [6.30, '2512 L (6.30mm)'],
+    ];
+    let best = null;
+    let bestErr = 0.11;
+    for (const [val, label] of smdDims) {
+      const err = Math.abs(mm - val) / val;
+      if (err < bestErr) {
+        bestErr = err;
+        best = `≈ ${label}`;
+      }
+    }
+    return best || '';
+  }
+
   function updateCaliperUI() {
     const p1 = state.activeCaliper.p1;
     const p2 = state.activeCaliper.p2;
@@ -3921,10 +4945,41 @@
     const angleDeg = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
 
     const pxPerMm = getPxPerMm();
-    const fmt = formatDistance(distPx);
+    const tool = state.measureTool === 'calibrate' ? 'line' : state.measureTool;
 
-    dom.caliperPrimaryVal.textContent = fmt.primary;
-    dom.caliperSecondaryVal.textContent = fmt.secondary;
+    if (tool === 'pitch') {
+      const div = Math.max(1, state.pitchPins - 1);
+      const pitchPx = distPx / div;
+      const pitchFmt = formatDistance(pitchPx);
+      const spanFmt = formatDistance(distPx);
+      dom.caliperPrimaryVal.textContent = `P=${pitchFmt.primary}`;
+      dom.caliperSecondaryVal.textContent = `Span ${spanFmt.primary} ÷ ${div}`;
+      if (dom.pitchCountVal) dom.pitchCountVal.textContent = `${state.pitchPins} pins`;
+      if (dom.smdMatchBadge) {
+        const match = pxPerMm ? matchSmdPackage(pitchPx / pxPerMm, 'pitch') : '';
+        dom.smdMatchBadge.textContent = match;
+        dom.smdMatchBadge.classList.toggle('hidden', !match);
+      }
+    } else if (tool === 'circle') {
+      const fmt = formatDistance(distPx);
+      dom.caliperPrimaryVal.textContent = `Ø ${fmt.primary}`;
+      dom.caliperSecondaryVal.textContent = `r=${pxPerMm ? `${((distPx / pxPerMm) / 2).toFixed(2)} mm` : `${(distPx / 2).toFixed(0)} px`}`;
+      if (dom.smdMatchBadge) {
+        const match = pxPerMm ? matchSmdPackage(distPx / pxPerMm, 'circle') : '';
+        dom.smdMatchBadge.textContent = match;
+        dom.smdMatchBadge.classList.toggle('hidden', !match);
+      }
+    } else {
+      const fmt = formatDistance(distPx);
+      dom.caliperPrimaryVal.textContent = fmt.primary;
+      dom.caliperSecondaryVal.textContent = fmt.secondary;
+      if (dom.smdMatchBadge) {
+        const match = pxPerMm ? matchSmdPackage(distPx / pxPerMm, 'line') : '';
+        dom.smdMatchBadge.textContent = match;
+        dom.smdMatchBadge.classList.toggle('hidden', !match);
+      }
+    }
+
     dom.caliperCalNote.textContent = pxPerMm ? `${pxPerMm.toFixed(1)} px/mm` : 'UNCALIBRATED';
 
     if (pxPerMm) {
@@ -3935,6 +4990,10 @@
       dom.caliperDy.textContent = `${dyPx.toFixed(0)}px`;
     }
     dom.caliperAngle.textContent = `${angleDeg.toFixed(1)}°`;
+
+    document.querySelectorAll('.pitch-preset').forEach((btn) => {
+      btn.classList.toggle('active', parseInt(btn.dataset.pins, 10) === state.pitchPins);
+    });
 
     renderPinnedMeasurementsList();
   }
@@ -3951,11 +5010,19 @@
     wrap.innerHTML = '';
     state.pinnedCalipers.forEach((seg, idx) => {
       const distPx = Math.hypot(seg.p2.x - seg.p1.x, seg.p2.y - seg.p1.y);
-      const fmt = formatDistance(distPx);
+      let labelText;
+      if (seg.tool === 'pitch') {
+        const pins = Math.max(2, seg.pitchPins || 5);
+        labelText = `P=${formatDistance(distPx / (pins - 1)).primary} (${pins}p)`;
+      } else if (seg.tool === 'circle') {
+        labelText = `Ø ${formatDistance(distPx).primary}`;
+      } else {
+        labelText = formatDistance(distPx).primary;
+      }
       const row = document.createElement('div');
       row.className = 'pinned-item';
       row.innerHTML = `
-        <span><span class="pinned-item-idx">M${idx + 1}</span>${fmt.primary}</span>
+        <span><span class="pinned-item-idx">M${idx + 1}</span>${labelText}</span>
         <button type="button" class="pinned-del-btn" data-idx="${idx}" aria-label="Delete measurement M${idx + 1}">×</button>
       `;
       wrap.appendChild(row);
@@ -3963,19 +5030,26 @@
   }
 
   function setFilter(filter) {
-    state.filter = filter;
+    state.filter = ['normal', 'grayscale', 'edge', 'peaking'].includes(filter) ? filter : 'normal';
     [
       [dom.filterNormalBtn, 'normal'],
       [dom.filterGrayBtn, 'grayscale'],
       [dom.filterEdgeBtn, 'edge'],
+      [dom.filterPeakBtn, 'peaking'],
     ].forEach(([btn, key]) => {
-      btn.classList.toggle('active', key === filter);
+      if (btn) btn.classList.toggle('active', key === state.filter);
     });
 
-    dom.filterReadout.textContent = filter === 'normal' ? 'COLOR' : filter === 'grayscale' ? 'GRAYSCALE' : 'HI-EDGE';
-    dom.edgeControls.classList.toggle('hidden', filter !== 'edge');
-    dom.hudFilter.classList.toggle('hidden', filter === 'normal');
-    dom.hudFilter.textContent = filter === 'grayscale' ? 'GRAY' : 'HI-EDGE';
+    const names = {
+      normal: 'COLOR',
+      grayscale: 'GRAY',
+      edge: 'HI-EDGE',
+      peaking: 'PEAKING',
+    };
+    dom.filterReadout.textContent = names[state.filter] || 'COLOR';
+    dom.edgeControls.classList.toggle('hidden', state.filter !== 'edge' && state.filter !== 'peaking');
+    dom.hudFilter.classList.toggle('hidden', state.filter === 'normal');
+    dom.hudFilter.textContent = names[state.filter] || 'COLOR';
     savePrefs();
   }
 
@@ -3983,6 +5057,10 @@
     if (frozen && !state.frozen) {
       const frame = acquireActiveFrame();
       if (frame) {
+        if (freezeCanvas.width !== state.sourceWidth || freezeCanvas.height !== state.sourceHeight) {
+          freezeCanvas.width = state.sourceWidth;
+          freezeCanvas.height = state.sourceHeight;
+        }
         freezeCtx.drawImage(frame, 0, 0, state.sourceWidth, state.sourceHeight);
         state.frameRevision++;
       }
@@ -4004,14 +5082,14 @@
 
     if (state.demoMode) {
       const res = RESOLUTIONS[resKey];
-      updateSourceDimensions(res.width, res.height);
+      updateRawDimensions(res.width, res.height);
       demoCacheKey = '';
       showToast(`Test Slide switched to ${res.label}`);
     } else if (state.status === 'live' || state.status === 'reconnecting') {
       connectCamera();
     } else {
       const res = RESOLUTIONS[resKey];
-      updateSourceDimensions(res.width, res.height);
+      updateRawDimensions(res.width, res.height);
     }
   }
 
@@ -4109,6 +5187,14 @@
       }
     });
 
+    if (dom.cameraModalBtn) dom.cameraModalBtn.addEventListener('click', openCameraModal);
+    if (dom.closeCameraModalBtn) dom.closeCameraModalBtn.addEventListener('click', closeCameraModal);
+    if (dom.cameraModal) {
+      dom.cameraModal.addEventListener('click', (evt) => {
+        if (evt.target === dom.cameraModal) closeCameraModal();
+      });
+    }
+
     dom.overlayConnectBtn.addEventListener('click', () => setCameraSource('usb'));
     dom.overlayDeviceCamBtn.addEventListener('click', () => setCameraSource('rear'));
     dom.overlayDemoBtn.addEventListener('click', () => enableDemoSlide());
@@ -4118,17 +5204,21 @@
 
     dom.calStatusPill.addEventListener('click', () => {
       document.body.classList.remove('dock-collapsed');
-      setMode('calibrate');
+      setMeasureTool('calibrate');
+      setMode('measure');
     });
 
-    dom.toggleDockBtn.addEventListener('click', () => {
+    const toggleDock = () => {
       const collapsed = document.body.classList.toggle('dock-collapsed');
       dom.toggleDockBtn.setAttribute('aria-expanded', String(!collapsed));
       setTimeout(syncCanvasSize, 30);
-    });
+    };
+    dom.toggleDockBtn.addEventListener('click', toggleDock);
+    if (dom.dockCloseBtn) dom.dockCloseBtn.addEventListener('click', toggleDock);
 
     // Viewport HUD buttons
     dom.torchBtn.addEventListener('click', toggleTorch);
+    if (dom.quickRotateBtn) dom.quickRotateBtn.addEventListener('click', rotateClockwise90);
 
     dom.freezeBtn.addEventListener('click', () => {
       if (!lastProcessedFrame) return;
@@ -4151,11 +5241,15 @@
       showToast('View reset to 1.0×');
     });
 
-    // Tool Modes
-    dom.modePanBtn.addEventListener('click', () => setMode('pan'));
-    dom.modeCaliperBtn.addEventListener('click', () => setMode('caliper'));
-    dom.modeCalibrateBtn.addEventListener('click', () => setMode('calibrate'));
-    dom.modeAiBtn.addEventListener('click', () => setMode('ai'));
+    // 4-Workspace Mode Rail + Inspect Subtabs
+    if (dom.modeBenchBtn) dom.modeBenchBtn.addEventListener('click', () => setMode('bench', { fromRail: true }));
+    if (dom.modeMeasureBtn) dom.modeMeasureBtn.addEventListener('click', () => setMode('measure', { fromRail: true }));
+    if (dom.modeCompareBtn) dom.modeCompareBtn.addEventListener('click', () => setMode('compare', { fromRail: true }));
+    if (dom.modeInspectBtn) dom.modeInspectBtn.addEventListener('click', () => setMode('inspect', { fromRail: true }));
+
+    if (dom.inspectTabQcBtn) dom.inspectTabQcBtn.addEventListener('click', () => setInspectTab('qc'));
+    if (dom.inspectTabCopilotBtn) dom.inspectTabCopilotBtn.addEventListener('click', () => setInspectTab('copilot'));
+    if (dom.inspectTabBrainBtn) dom.inspectTabBrainBtn.addEventListener('click', () => setInspectTab('brain'));
 
     // AI Lab Controls
     dom.boardTagInput.addEventListener('input', () => {
@@ -4210,29 +5304,20 @@
       showToast(sec > 0 ? `Auto-Watch every ${sec}s (only when scene changes + sharp)` : 'Auto-Watch Off ($0 idle)');
     };
 
-    if (dom.copilotToggleBtn) {
-      dom.copilotToggleBtn.addEventListener('click', () => {
-        if (state.copilot.active) {
-          stopCopilot();
-        } else {
-          startCopilot({ prime: true });
-        }
-      });
-    }
-    const triggerManualCheck = () => {
-      if (window.MicroScopeVoice) {
-        window.MicroScopeVoice.primeTts('');
-      }
+    const toggleCopilotActive = () => {
       if (state.copilot.active) {
-        resetCopilotIdleTimer();
+        stopCopilot();
+      } else {
+        startCopilot({ prime: true });
       }
-      runCopilotTurn({
-        question: 'Inspect the solder joints and SMD parts under the lens right now. Flag bridges, cold joints, misalignment, tombstoning, polarity or missing pads; say clean if all good.',
-        isWatchCheck: false,
-      });
     };
-    if (dom.copilotCheckBtn) dom.copilotCheckBtn.addEventListener('click', triggerManualCheck);
-    if (dom.stageCopilotCheckBtn) dom.stageCopilotCheckBtn.addEventListener('click', triggerManualCheck);
+    if (dom.copilotToggleBtn) dom.copilotToggleBtn.addEventListener('click', toggleCopilotActive);
+    if (dom.stageCopilotQuickBtn) dom.stageCopilotQuickBtn.addEventListener('click', toggleCopilotActive);
+    if (dom.benchCopilotBtn) dom.benchCopilotBtn.addEventListener('click', toggleCopilotActive);
+
+    if (dom.copilotCheckBtn) dom.copilotCheckBtn.addEventListener('click', triggerCopilotQuickCheck);
+    if (dom.stageCopilotCheckBtn) dom.stageCopilotCheckBtn.addEventListener('click', triggerCopilotQuickCheck);
+    if (dom.benchCheckBtn) dom.benchCheckBtn.addEventListener('click', triggerCopilotQuickCheck);
 
     if (dom.stageCopilotTalkBtn) {
       dom.stageCopilotTalkBtn.addEventListener('click', () => {
@@ -4408,15 +5493,34 @@
     dom.modalExportHtmlBtn.addEventListener('click', () => exportLabReport('html'));
     dom.modalExportMdBtn.addEventListener('click', () => exportLabReport('md'));
 
+    // Measure Sub-tools & Pitch Pin Count
+    if (dom.mToolLineBtn) dom.mToolLineBtn.addEventListener('click', () => setMeasureTool('line'));
+    if (dom.mToolPitchBtn) dom.mToolPitchBtn.addEventListener('click', () => setMeasureTool('pitch'));
+    if (dom.mToolCircleBtn) dom.mToolCircleBtn.addEventListener('click', () => setMeasureTool('circle'));
+    if (dom.mToolCalBtn) dom.mToolCalBtn.addEventListener('click', () => setMeasureTool('calibrate'));
+
+    const setPitchPins = (count) => {
+      state.pitchPins = Math.max(2, Math.min(64, count));
+      updateCaliperUI();
+    };
+    if (dom.pitchMinusBtn) dom.pitchMinusBtn.addEventListener('click', () => setPitchPins(state.pitchPins - 1));
+    if (dom.pitchPlusBtn) dom.pitchPlusBtn.addEventListener('click', () => setPitchPins(state.pitchPins + 1));
+    document.querySelectorAll('.pitch-preset[data-pins]').forEach((btn) => {
+      btn.addEventListener('click', () => setPitchPins(parseInt(btn.dataset.pins, 10) || 5));
+    });
+
     // Caliper Actions
     dom.pinCaliperBtn.addEventListener('click', () => {
       if (state.pinnedCalipers.length >= 12) {
         showToast('Maximum 12 pinned measurements reached');
         return;
       }
+      const activeTool = state.measureTool === 'calibrate' ? 'line' : state.measureTool;
       state.pinnedCalipers.push({
         p1: { ...state.activeCaliper.p1 },
         p2: { ...state.activeCaliper.p2 },
+        tool: activeTool,
+        pitchPins: state.pitchPins,
       });
       const offset = Math.max(18, state.sourceHeight * 0.05);
       state.activeCaliper.p1 = clampSourcePoint({
@@ -4496,6 +5600,105 @@
       showToast(`Cleared calibration for ${key}`);
     });
 
+    // Golden-Board Compare Controls
+    if (dom.compareSnapRefBtn) dom.compareSnapRefBtn.addEventListener('click', captureCompareRefFromLive);
+    if (dom.compareLoadFileBtn && dom.compareFileInput) {
+      dom.compareLoadFileBtn.addEventListener('click', () => dom.compareFileInput.click());
+      dom.compareFileInput.addEventListener('change', () => {
+        const file = dom.compareFileInput.files && dom.compareFileInput.files[0];
+        if (file) {
+          loadCompareRefFromBlobOrImage(file, file.name.slice(0, 22));
+        }
+        dom.compareFileInput.value = '';
+      });
+    }
+    if (dom.compareFromLogBtn) dom.compareFromLogBtn.addEventListener('click', openAiLogModal);
+    if (dom.compareClearBtn) dom.compareClearBtn.addEventListener('click', clearCompareRef);
+    if (dom.compareModeSplitBtn) dom.compareModeSplitBtn.addEventListener('click', () => setCompareMode('split'));
+    if (dom.compareModeBlendBtn) dom.compareModeBlendBtn.addEventListener('click', () => setCompareMode('blend'));
+    if (dom.compareModeBlinkBtn) dom.compareModeBlinkBtn.addEventListener('click', () => setCompareMode('blink'));
+    if (dom.compareOpacitySlider) {
+      dom.compareOpacitySlider.addEventListener('input', () => {
+        const pct = parseInt(dom.compareOpacitySlider.value, 10) || 50;
+        state.compare.opacity = Math.max(0, Math.min(1, pct / 100));
+        if (dom.compareOpacityVal) dom.compareOpacityVal.textContent = `${pct}%`;
+      });
+    }
+    const nudgeStep = Math.max(4, Math.round((state.sourceWidth || 1280) * 0.005));
+    if (dom.nudgeUpBtn) dom.nudgeUpBtn.addEventListener('click', () => { state.compare.offsetY -= nudgeStep; });
+    if (dom.nudgeDownBtn) dom.nudgeDownBtn.addEventListener('click', () => { state.compare.offsetY += nudgeStep; });
+    if (dom.nudgeLeftBtn) dom.nudgeLeftBtn.addEventListener('click', () => { state.compare.offsetX -= nudgeStep; });
+    if (dom.nudgeRightBtn) dom.nudgeRightBtn.addEventListener('click', () => { state.compare.offsetX += nudgeStep; });
+    if (dom.nudgeResetBtn) {
+      dom.nudgeResetBtn.addEventListener('click', () => {
+        state.compare.offsetX = 0;
+        state.compare.offsetY = 0;
+        state.compare.scale = 1.0;
+        updateCompareUI();
+        showToast('Reference alignment centered');
+      });
+    }
+    if (dom.nudgeScaleOutBtn) {
+      dom.nudgeScaleOutBtn.addEventListener('click', () => {
+        state.compare.scale = Math.max(0.5, Number((state.compare.scale - 0.02).toFixed(2)));
+        updateCompareUI();
+      });
+    }
+    if (dom.nudgeScaleInBtn) {
+      dom.nudgeScaleInBtn.addEventListener('click', () => {
+        state.compare.scale = Math.min(2.0, Number((state.compare.scale + 0.02).toFixed(2)));
+        updateCompareUI();
+      });
+    }
+
+    // Orientation Controls
+    if (dom.rotCwBtn) dom.rotCwBtn.addEventListener('click', rotateClockwise90);
+    if (dom.rot180Btn) {
+      dom.rot180Btn.addEventListener('click', () => setOrientation({ rotation: (state.rotation + 180) % 360 }));
+    }
+    if (dom.flipHBtn) {
+      dom.flipHBtn.addEventListener('click', () => setOrientation({ flipH: !state.flipH }));
+    }
+    if (dom.flipVBtn) {
+      dom.flipVBtn.addEventListener('click', () => setOrientation({ flipV: !state.flipV }));
+    }
+    if (dom.orientResetBtn) {
+      dom.orientResetBtn.addEventListener('click', () => setOrientation({ rotation: 0, flipH: false, flipV: false }));
+    }
+
+    // Image Tuning (Anti-Glare / Contrast / Brightness)
+    if (dom.antiGlareSlider) {
+      dom.antiGlareSlider.addEventListener('input', () => {
+        state.antiGlare = parseInt(dom.antiGlareSlider.value, 10) || 0;
+        updateTuningUI();
+        savePrefs();
+      });
+    }
+    if (dom.contrastSlider) {
+      dom.contrastSlider.addEventListener('input', () => {
+        state.contrast = parseFloat(dom.contrastSlider.value) || 1.0;
+        updateTuningUI();
+        savePrefs();
+      });
+    }
+    if (dom.brightnessSlider) {
+      dom.brightnessSlider.addEventListener('input', () => {
+        state.brightness = parseInt(dom.brightnessSlider.value, 10) || 0;
+        updateTuningUI();
+        savePrefs();
+      });
+    }
+    if (dom.tuneResetBtn) {
+      dom.tuneResetBtn.addEventListener('click', () => {
+        state.antiGlare = 0;
+        state.contrast = 1.0;
+        state.brightness = 0;
+        updateTuningUI();
+        savePrefs();
+        showToast('Image tuning reset');
+      });
+    }
+
     // Digital Zoom
     dom.zoomSlider.addEventListener('input', () => {
       setZoomAnchored(parseFloat(dom.zoomSlider.value));
@@ -4503,6 +5706,8 @@
 
     dom.zoomOutBtn.addEventListener('click', () => setZoomAnchored(state.zoom - 0.5));
     dom.zoomInBtn.addEventListener('click', () => setZoomAnchored(state.zoom + 0.5));
+    if (dom.stageZoomOutBtn) dom.stageZoomOutBtn.addEventListener('click', () => setZoomAnchored(state.zoom - 0.5));
+    if (dom.stageZoomInBtn) dom.stageZoomInBtn.addEventListener('click', () => setZoomAnchored(state.zoom + 0.5));
 
     document.querySelectorAll('.zoom-presets .chip-btn').forEach((btn) => {
       btn.addEventListener('click', () => setZoomAnchored(parseFloat(btn.dataset.zoom)));
@@ -4526,10 +5731,21 @@
       }
     });
 
+    if (dom.focusMeterToggle) {
+      dom.focusMeterToggle.addEventListener('click', () => {
+        state.showFocusMeter = !state.showFocusMeter;
+        dom.focusMeterToggle.classList.toggle('active', state.showFocusMeter);
+        dom.focusMeterToggle.setAttribute('aria-pressed', String(state.showFocusMeter));
+        updateFocusMeterUI();
+        savePrefs();
+      });
+    }
+
     // Filters
     dom.filterNormalBtn.addEventListener('click', () => setFilter('normal'));
     dom.filterGrayBtn.addEventListener('click', () => setFilter('grayscale'));
     dom.filterEdgeBtn.addEventListener('click', () => setFilter('edge'));
+    if (dom.filterPeakBtn) dom.filterPeakBtn.addEventListener('click', () => setFilter('peaking'));
 
     dom.edgeGainSlider.addEventListener('input', () => {
       state.edgeGain = parseFloat(dom.edgeGainSlider.value);
@@ -4537,13 +5753,15 @@
       savePrefs();
     });
 
-    // Burn-in & Capture PNG
+    // Burn-in, Capture PNG & Video Clip Recording
     dom.burnInToggle.addEventListener('change', () => {
       state.burnIn = dom.burnInToggle.checked;
       savePrefs();
     });
 
     dom.captureBtn.addEventListener('click', captureSnapshotPng);
+    if (dom.stageCaptureBtn) dom.stageCaptureBtn.addEventListener('click', captureSnapshotPng);
+    if (dom.stageRecBtn) dom.stageRecBtn.addEventListener('click', toggleClipRecording);
 
     // USB Hot-plug / Unplug detection
     if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
@@ -4652,11 +5870,16 @@
       showToast(`Saved guardrail ${saved.id} to EE Brain memory`);
     });
 
-    window.addEventListener('beforeunload', () => stopCopilot());
+    window.addEventListener('beforeunload', () => {
+      stopCopilot();
+      stopClipRecording();
+      clearCompareBlink();
+    });
 
-    // Keyboard shortcuts for benchtop workflows
+    // Keyboard & USB Foot-Pedal shortcuts for benchtop workflows
     window.addEventListener('keydown', (evt) => {
       if (evt.key === 'Escape') {
+        closeCameraModal();
         closeAiSettingsModal();
         closeAiLogModal();
         closeTeachBrainModal();
@@ -4668,6 +5891,10 @@
         dom.freezeBtn.click();
       } else if (evt.key === 's' || evt.key === 'S') {
         captureSnapshotPng();
+      } else if (evt.key === 'r' || evt.key === 'R') {
+        rotateClockwise90();
+      } else if (evt.key === 'v' || evt.key === 'V') {
+        triggerCopilotQuickCheck();
       } else if (evt.key === 'g' || evt.key === 'G') {
         dom.gridToggle.click();
       } else if (evt.key === 'c' || evt.key === 'C') {
@@ -4675,11 +5902,13 @@
       } else if (evt.key === '0') {
         resetView();
       } else if (evt.key === '1') {
-        setFilter('normal');
+        setMode('bench');
       } else if (evt.key === '2') {
-        setFilter('grayscale');
+        setMode('measure');
       } else if (evt.key === '3') {
-        setFilter('edge');
+        setMode('compare');
+      } else if (evt.key === '4') {
+        setMode('inspect');
       }
     });
 
@@ -4730,6 +5959,10 @@
     dom.crosshairToggle.setAttribute('aria-pressed', String(state.showCrosshair));
     dom.gridToggle.classList.toggle('active', state.showGrid);
     dom.gridToggle.setAttribute('aria-pressed', String(state.showGrid));
+    if (dom.focusMeterToggle) {
+      dom.focusMeterToggle.classList.toggle('active', state.showFocusMeter);
+      dom.focusMeterToggle.setAttribute('aria-pressed', String(state.showFocusMeter));
+    }
     dom.edgeGainSlider.value = String(state.edgeGain);
     dom.edgeGainVal.textContent = `${state.edgeGain.toFixed(1)}×`;
     dom.burnInToggle.checked = state.burnIn;
@@ -4750,14 +5983,21 @@
     updateCopilotUI();
 
     setFilter(state.filter);
+    updateOrientationUI();
+    updateTuningUI();
+    updateFocusMeterUI();
+    updateCompareUI();
+
     const res = RESOLUTIONS[state.resolutionKey] || RESOLUTIONS['1280x720'];
-    updateSourceDimensions(res.width, res.height);
+    updateRawDimensions(res.width, res.height);
 
     bindEvents();
     syncCanvasSize();
     updateViewFitUI();
     updateZoomUI();
-    setMode('pan');
+    setMeasureTool(state.measureTool);
+    setInspectTab(state.inspectTab);
+    setMode('bench');
     await refreshInspectionStore();
 
     registerServiceWorker();
