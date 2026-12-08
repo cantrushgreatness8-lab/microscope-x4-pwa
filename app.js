@@ -320,6 +320,8 @@
     aiClearBtn: document.getElementById('aiClearBtn'),
     aiBusyBar: document.getElementById('aiBusyBar'),
     aiBusyText: document.getElementById('aiBusyText'),
+    aiQcModelBadge: document.getElementById('aiQcModelBadge'),
+    aiQcSettingsBtn: document.getElementById('aiQcSettingsBtn'),
     aiResultsWrap: document.getElementById('aiResultsWrap'),
     aiVerdictBadge: document.getElementById('aiVerdictBadge'),
     aiModelTag: document.getElementById('aiModelTag'),
@@ -347,6 +349,7 @@
     stageCopilotCheckBtn: document.getElementById('stageCopilotCheckBtn'),
     stageCopilotStopBtn: document.getElementById('stageCopilotStopBtn'),
     copilotStateChip: document.getElementById('copilotStateChip'),
+    copilotSettingsBtn: document.getElementById('copilotSettingsBtn'),
     copilotToggleBtn: document.getElementById('copilotToggleBtn'),
     copilotToggleLabel: document.getElementById('copilotToggleLabel'),
     copilotCheckBtn: document.getElementById('copilotCheckBtn'),
@@ -3275,6 +3278,7 @@
     }
     updateAiStatusPill();
     window.MicroScopeStudio?.refreshTelemetry?.();
+    window.MicroScopeStudio?.syncModels?.();
   }
 
   function updateAiStatusPill() {
@@ -3283,16 +3287,20 @@
     const hasKey = Boolean(state.aiConfig.apiKey && state.aiConfig.apiKey.trim());
     const queuedCount = state.inspections.filter((i) => i.status === 'queued_offline').length;
 
+    if (dom.aiQcModelBadge) {
+      dom.aiQcModelBadge.textContent = state.aiConfig.modelId || 'gemini-4-hydrogen';
+    }
+
     dom.aiSettingsBtn.classList.remove('ai-ready', 'ai-setup', 'ai-offline');
     if (!online) {
       dom.aiSettingsBtn.classList.add('ai-offline');
       dom.aiPillLabel.textContent = 'OFFLINE';
     } else if (hasKey) {
       dom.aiSettingsBtn.classList.add('ai-ready');
-      dom.aiPillLabel.textContent = 'AI READY';
+      dom.aiPillLabel.textContent = 'API · READY';
     } else {
       dom.aiSettingsBtn.classList.add('ai-setup');
-      dom.aiPillLabel.textContent = 'AI SETUP';
+      dom.aiPillLabel.textContent = 'API SETUP';
     }
 
     dom.aiQueueBadge.textContent = String(queuedCount);
@@ -3673,8 +3681,27 @@
   async function runAiQa(questionText) {
     const q = String(questionText || '').trim();
     if (!q) return;
-    if (!lastProcessedFrame) {
-      showToast('No active frame to ask about');
+
+    if (!navigator.onLine) {
+      dom.aiQaInput.value = '';
+      state.aiQaHistory.push({ role: 'user', text: q });
+      state.aiQaHistory.push({
+        role: 'model',
+        text: 'Device is offline. Queue a frame for later or use the free $0 Offline Decoder below.',
+      });
+      renderAiQaThread();
+      return;
+    }
+
+    if (!state.aiConfig.apiKey?.trim()) {
+      dom.aiQaInput.value = '';
+      state.aiQaHistory.push({ role: 'user', text: q });
+      state.aiQaHistory.push({
+        role: 'model',
+        text: 'Add your Google AI Studio API key in API & Model Settings (just opened) to ask live EE bench questions.',
+      });
+      renderAiQaThread();
+      openAiSettingsModal();
       return;
     }
 
@@ -3682,37 +3709,36 @@
     state.aiQaHistory.push({ role: 'user', text: q });
     renderAiQaThread();
 
-    if (!state.aiFrameBlob) {
+    if (!state.aiFrameBlob && lastProcessedFrame) {
       state.aiFrameBlob = await buildCleanAiJpegBlob();
-    }
-
-    if (!navigator.onLine) {
-      const offlineMsg = 'Device is offline. Queue this frame now and sync when Wi-Fi returns.';
-      state.aiQaHistory.push({ role: 'model', text: offlineMsg });
-      renderAiQaThread();
-      return;
-    }
-
-    if (!state.aiConfig.apiKey?.trim()) {
-      const noKeyMsg = state.demoMode
-        ? 'Demo hint: Add your Google AI Studio API key (from your Google AI Pro monthly credits) in AI Setup for live Q&A on real boards, or tap Share to Gemini App.'
-        : 'Add your Gemini API key in AI Setup to ask live bench questions.';
-      state.aiQaHistory.push({ role: 'model', text: noKeyMsg });
-      renderAiQaThread();
-      return;
     }
 
     setAiBusy(true, 'Gemini answering bench question…');
     try {
-      const answer = await window.MicroScopeAI.askFrameQuestion({
-        apiKey: state.aiConfig.apiKey,
-        modelId: state.aiConfig.modelId,
-        imageBlob: state.aiFrameBlob,
-        question: q,
-        context: getAiContext(),
-        history: state.aiQaHistory.slice(0, -1),
-        priorInspection: state.aiResult,
-      });
+      let answer = '';
+      if (state.aiFrameBlob) {
+        answer = await window.MicroScopeAI.askFrameQuestion({
+          apiKey: state.aiConfig.apiKey,
+          modelId: state.aiConfig.modelId,
+          imageBlob: state.aiFrameBlob,
+          question: q,
+          context: getAiContext(),
+          history: state.aiQaHistory.slice(0, -1),
+          priorInspection: state.aiResult,
+        });
+      } else {
+        const res = await window.MicroScopeAI.sendEeStudioMessage({
+          apiKey: state.aiConfig.apiKey,
+          modelId: state.aiConfig.modelId,
+          mode: 'diagnose',
+          message: q,
+          attachments: [],
+          pinnedAttachments: [],
+          history: state.aiQaHistory.slice(0, -1),
+          context: getAiContext(),
+        });
+        answer = res.text;
+      }
       state.aiQaHistory.push({ role: 'model', text: answer });
       renderAiQaThread();
       if (state.aiConfig.ttsEnabled && window.MicroScopeVoice) {
@@ -4543,11 +4569,16 @@
     const list = [];
     const seen = new Set();
     [...window.MicroScopeAI.DEFAULT_MODELS, ...(state.aiConfig.customModels || []), ...extraModels].forEach((m) => {
-      if (!seen.has(m.id)) {
-        seen.add(m.id);
-        list.push(m);
-      }
+      const id = typeof m === 'string' ? m.trim() : String(m?.id || '').trim();
+      if (!id || seen.has(id)) return;
+      const label = typeof m === 'string' ? m : String(m?.label || id);
+      seen.add(id);
+      list.push({ id, label });
     });
+    if (state.aiConfig.modelId && !seen.has(state.aiConfig.modelId)) {
+      seen.add(state.aiConfig.modelId);
+      list.push({ id: state.aiConfig.modelId, label: state.aiConfig.modelId });
+    }
 
     dom.aiModelSelect.innerHTML = '';
     list.forEach((m) => {
@@ -5216,6 +5247,8 @@
 
     dom.aiSettingsBtn.addEventListener('click', openAiSettingsModal);
     dom.aiOpenSettingsLink.addEventListener('click', openAiSettingsModal);
+    if (dom.aiQcSettingsBtn) dom.aiQcSettingsBtn.addEventListener('click', openAiSettingsModal);
+    if (dom.copilotSettingsBtn) dom.copilotSettingsBtn.addEventListener('click', openAiSettingsModal);
 
     dom.calStatusPill.addEventListener('click', () => {
       document.body.classList.remove('dock-collapsed');
@@ -6068,18 +6101,28 @@
     syncCanvasSize();
     updateViewFitUI();
     updateZoomUI();
+    updateAiStatusPill();
     setMeasureTool(state.measureTool);
     setInspectTab(state.inspectTab);
     setMode('bench');
-    if (window.MicroScopeStudio?.init) {
-      await window.MicroScopeStudio.init();
-    }
-    await refreshInspectionStore();
 
     registerServiceWorker();
 
     // Start render loop immediately
     requestAnimationFrame(renderLoop);
+
+    if (window.MicroScopeStudio?.init) {
+      try {
+        await window.MicroScopeStudio.init();
+      } catch {
+        // Non-fatal if IndexedDB storage fails during Studio bootstrap
+      }
+    }
+    try {
+      await refreshInspectionStore();
+    } catch {
+      // Non-fatal if IndexedDB storage fails
+    }
 
     // Probe connected USB UVC devices
     const devices = await refreshDeviceList();

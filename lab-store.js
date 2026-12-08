@@ -22,6 +22,15 @@
         reject(new Error('IndexedDB unavailable'));
         return;
       }
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          dbPromise = null;
+          reject(new Error('IndexedDB open timed out'));
+        }
+      }, 3000);
+
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
@@ -42,8 +51,34 @@
           studyStore.createIndex('status', 'status', { unique: false });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+      req.onblocked = () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          dbPromise = null;
+          reject(new Error('IndexedDB upgrade blocked by another tab'));
+        }
+      };
+      req.onsuccess = () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          const db = req.result;
+          db.onversionchange = () => {
+            db.close();
+            dbPromise = null;
+          };
+          resolve(db);
+        }
+      };
+      req.onerror = () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          dbPromise = null;
+          reject(req.error || new Error('IndexedDB open failed'));
+        }
+      };
     });
     return dbPromise;
   }

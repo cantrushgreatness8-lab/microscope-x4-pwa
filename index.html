@@ -46,9 +46,13 @@
           <span id="calStatusValue" class="mono">UNCAL</span>
         </button>
 
-        <button type="button" id="aiSettingsBtn" class="ai-pill ai-setup" title="AI Engine &amp; Gemini API setup">
+        <button type="button" id="aiSettingsBtn" class="ai-pill ai-setup" title="AI Engine, API Key &amp; Model Setup">
           <span class="pill-dot" aria-hidden="true"></span>
-          <span id="aiPillLabel" class="mono">AI SETUP</span>
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+          <span id="aiPillLabel" class="mono">API SETUP</span>
           <span id="aiQueueBadge" class="queue-badge mono hidden">0</span>
         </button>
 
@@ -553,6 +557,10 @@
             <!-- Subtab A: AI QC Scan -->
             <div id="aiPanel" class="inspect-subpane">
               <section class="dock-group">
+                <div class="section-header">
+                  <span class="section-label">AI VISION QC · <span id="aiQcModelBadge" class="mono">gemini-4-hydrogen</span></span>
+                  <button type="button" id="aiQcSettingsBtn" class="link-accent">API &amp; Model</button>
+                </div>
                 <div class="ai-job-row">
                   <label for="boardTagInput" class="sr-only">Board Job Tag</label>
                   <input id="boardTagInput" type="text" class="text-input mono" value="" placeholder="Auto-tag board (optional)" maxlength="32" />
@@ -628,7 +636,10 @@
               <section class="dock-group">
                 <div class="section-header">
                   <span class="section-label">SOLDER COPILOT · LIVE VOICE</span>
-                  <span id="copilotStateChip" class="copilot-chip mono">OFF</span>
+                  <div class="section-header-right">
+                    <button type="button" id="copilotSettingsBtn" class="link-accent">API &amp; Model</button>
+                    <span id="copilotStateChip" class="copilot-chip mono">OFF</span>
+                  </div>
                 </div>
                 <div class="copilot-primary-row">
                   <button type="button" id="copilotToggleBtn" class="btn btn-copilot btn-sm" aria-pressed="false">
@@ -711,6 +722,7 @@
                 </button>
               </div>
               <div class="studio-bar-actions">
+                <button type="button" id="studioSettingsBtn" class="btn btn-amber btn-xs" title="Gemini API Key, Fetch Models &amp; Test Key">API / Key</button>
                 <button type="button" id="studioThreadsBtn" class="btn btn-ghost btn-xs" title="Saved Board Chats">Chats</button>
                 <button type="button" id="studioNewChatBtn" class="btn btn-ghost btn-xs" title="Start New Board Session">New</button>
                 <button type="button" id="studioExportHtmlBtn" class="btn btn-ghost btn-xs" title="Export Printable HTML Notebook">HTML</button>

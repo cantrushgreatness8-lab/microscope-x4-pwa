@@ -1,5 +1,5 @@
 /* MicroScope X4 — Offline-First Service Worker */
-const CACHE_NAME = 'microscope-x4-v3.1.0';
+const CACHE_NAME = 'microscope-x4-v3.1.1';
 
 const PRECACHE_ASSETS = [
   './',

@@ -278,6 +278,7 @@
     responseSchema,
     temperature = 0.2,
     maxOutputTokens,
+    timeoutMs = 60000,
   }) {
     if (!apiKey || !apiKey.trim()) {
       throw new Error('NO_API_KEY');
@@ -308,11 +309,27 @@
       };
     }
 
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl
+      ? setTimeout(() => ctrl.abort(), Math.max(5000, Number(timeoutMs) || 60000))
+      : null;
+
+    let resp;
+    try {
+      resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        throw new Error(`Request timed out after ${Math.round((Number(timeoutMs) || 60000) / 1000)}s — try again or switch model`);
+      }
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
 
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
@@ -320,13 +337,29 @@
       throw new Error(apiMsg);
     }
 
-    const text = (data?.candidates?.[0]?.content?.parts || [])
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    let text = parts
+      .filter((p) => !p.thought)
       .map((p) => p.text || '')
       .join('')
       .trim();
 
     if (!text) {
-      throw new Error('Empty response from Gemini API');
+      text = parts
+        .map((p) => p.text || '')
+        .join('')
+        .trim();
+    }
+
+    if (!text) {
+      const finishReason = data?.candidates?.[0]?.finishReason;
+      const blockReason = data?.promptFeedback?.blockReason;
+      const detail = blockReason
+        ? `blockReason: ${blockReason}`
+        : finishReason
+          ? `finishReason: ${finishReason}`
+          : 'empty candidates';
+      throw new Error(`Gemini returned no visible answer (${detail})`);
     }
     return { text, usage: data?.usageMetadata || null };
   }
@@ -765,7 +798,7 @@
       systemInstruction,
       contents,
       temperature: isWatchCheck ? 0.15 : 0.25,
-      maxOutputTokens: 220,
+      maxOutputTokens: /^gemini-4/i.test(cleanModel) ? 1024 : 220,
     });
 
     const cost = estimateUsageCostUsd(cleanModel, res.usage);
@@ -1036,7 +1069,7 @@
       systemInstruction,
       contents,
       temperature: mode === 'study' ? 0.45 : 0.25,
-      maxOutputTokens: 4096,
+      maxOutputTokens: 8192,
     });
 
     const parsed = parseEeMetaTrailer(res.text);

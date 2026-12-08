@@ -1016,6 +1016,12 @@ body {
   gap: 8px;
 }
 
+.section-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .section-label {
   font-size: 10px;
   font-weight: 800;

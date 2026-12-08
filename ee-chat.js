@@ -487,10 +487,16 @@
     const cfg = bridge()?.getAiConfig?.() || window.MicroScopeAI.loadConfig();
     const models = [...window.MicroScopeAI.DEFAULT_MODELS];
     (cfg.customModels || []).forEach((m) => {
-      if (!models.some((x) => x.id === m)) {
-        models.push({ id: m, label: `${m} (Custom)` });
+      const id = typeof m === 'string' ? m.trim() : String(m?.id || '').trim();
+      if (!id) return;
+      const label = typeof m === 'string' ? `${id} (Custom)` : String(m?.label || id);
+      if (!models.some((x) => x.id === id)) {
+        models.push({ id, label });
       }
     });
+    if (cfg.modelId && !models.some((x) => x.id === cfg.modelId)) {
+      models.push({ id: cfg.modelId, label: cfg.modelId });
+    }
     dom.studioModelSelect.innerHTML = models
       .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)}</option>`)
       .join('');
@@ -890,9 +896,13 @@
         ui.currentThread.title = firstUser.text.slice(0, 42).trim() + (firstUser.text.length > 42 ? '...' : '');
       }
     }
-    const saved = await window.MicroScopeStore.saveChatThread(ui.currentThread);
-    ui.currentThread = saved;
-    await refreshThreadsList();
+    try {
+      const saved = await window.MicroScopeStore.saveChatThread(ui.currentThread);
+      ui.currentThread = saved;
+      await refreshThreadsList();
+    } catch {
+      // Non-fatal if IndexedDB is blocked or unavailable in private browsing
+    }
   }
 
   async function refreshThreadsList() {
@@ -1281,6 +1291,7 @@
     dom.studioSubChatBtn?.addEventListener('click', () => setSubView('chat'));
     dom.studioSubDeckBtn?.addEventListener('click', () => setSubView('deck'));
 
+    dom.studioSettingsBtn?.addEventListener('click', () => bridge()?.openAiSettings?.());
     dom.studioThreadsBtn?.addEventListener('click', () => toggleThreadsDrawer());
     dom.studioThreadsCloseBtn?.addEventListener('click', () => toggleThreadsDrawer(false));
 
@@ -1494,6 +1505,7 @@
       studioSubChatBtn: q('studioSubChatBtn'),
       studioSubDeckBtn: q('studioSubDeckBtn'),
       studioDeckCountChip: q('studioDeckCountChip'),
+      studioSettingsBtn: q('studioSettingsBtn'),
       studioThreadsBtn: q('studioThreadsBtn'),
       studioNewChatBtn: q('studioNewChatBtn'),
       studioExportHtmlBtn: q('studioExportHtmlBtn'),
@@ -1557,11 +1569,21 @@
     setStudioMode('diagnose');
     setSubView('chat');
 
-    await refreshThreadsList();
-    ui.currentThread = ui.threads.length > 0 ? ui.threads[0] : createEmptyThread();
-    await refreshStudyCards();
+    ui.currentThread = createEmptyThread();
     renderMessages();
     renderTelemetryBar();
+
+    try {
+      await refreshThreadsList();
+      if (ui.threads.length > 0) {
+        ui.currentThread = ui.threads[0];
+        renderMessages();
+      }
+      await refreshStudyCards();
+      renderTelemetryBar();
+    } catch {
+      // Non-fatal if IndexedDB is blocked or unavailable
+    }
   }
 
   function onActivate() {
@@ -1582,6 +1604,7 @@
     init,
     onActivate,
     refreshTelemetry: renderTelemetryBar,
+    syncModels: syncModelSelector,
     setStudioMode,
   };
 })();
